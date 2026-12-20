@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'asset_totals.dart';
+part 'book_models.dart';
 
 String money(int cents) => (cents / 100).toStringAsFixed(2);
 String dateKey(DateTime t) => '${t.year.toString().padLeft(4,'0')}-${t.month.toString().padLeft(2,'0')}-${t.day.toString().padLeft(2,'0')}';
@@ -14,13 +16,14 @@ int? parseMoney(String value) {
 class LedgerEntry {
   final String id, type, category, note, date;
   final int cents;
+  final List<String> tags;
   const LedgerEntry({required this.id, required this.type, required this.category,
-    required this.note, required this.date, required this.cents});
+    required this.note, required this.date, required this.cents,this.tags=const []});
   factory LedgerEntry.fromMap(Map<String, Object?> m) => LedgerEntry(
     id: m['id'] as String, type: m['type'] as String, category: m['category'] as String,
-    note: m['note'] as String, date: m['date'] as String, cents: m['cents'] as int);
+    note: m['note'] as String, date: m['date'] as String, cents: m['cents'] as int,tags:decodeTags(m['tags']));
   Map<String,Object?> toMap() => {'id':id,'type':type,'category':category,
-    'note':note,'date':date,'cents':cents};
+    'note':note,'date':date,'cents':cents,'tags':jsonEncode(tags)};
 }
 
 class HistoricAmount {
@@ -41,7 +44,10 @@ class LedgerSnapshot {
   final Map<String,Map<String,String>> categoryIcons;
   /// Null indicates an old backup with no asset field, not an explicit zero balance.
   final AssetTotals? assetTotals;
-  const LedgerSnapshot(this.history,this.entries,this.categories,{this.budgets=const [],this.annualBudgets,this.categoryIcons=const {},this.assetTotals});
+  final List<RecurringRule>? rules;
+  final List<LedgerBook>? books;
+  final String? bookName;
+  const LedgerSnapshot(this.history,this.entries,this.categories,{this.budgets=const [],this.annualBudgets,this.categoryIcons=const {},this.assetTotals,this.rules,this.books,this.bookName});
   String? icon(String type,String name)=>categoryIcons[type]?[name];
 }
 
@@ -146,7 +152,7 @@ List<LedgerEntry> filterEntries(Iterable<LedgerEntry> entries,{
     (month==null||e.date.startsWith('$month-'))&&(day==null||e.date==day)&&
     (period==null||period.contains(e.date))&&
     (q.isEmpty||e.category.toLowerCase().contains(q)||e.note.toLowerCase().contains(q)||
-      e.date.contains(q)||money(e.cents).contains(q))).toList()
+      e.date.contains(q)||money(e.cents).contains(q)||e.tags.any((tag)=>tag.toLowerCase().contains(q)))).toList()
       ..sort((a,b)=>b.date.compareTo(a.date));
 }
 

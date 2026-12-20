@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../application/ledger_service.dart';
+import '../application/book_store.dart';
 import '../application/entry_feedback.dart';
 import '../infrastructure/entry_audio.dart';
 import '../infrastructure/reminders.dart';
@@ -29,6 +30,7 @@ part 'bill_overview.dart';
 part 'entry_editor.dart';
 part 'asset_widgets.dart';
 part 'glass_theme.dart';
+part 'book_widgets.dart';
 
 const accent=Color(0xFF297D70);
 
@@ -47,17 +49,18 @@ class LedgerApp extends StatefulWidget {
 }
 class _LedgerAppState extends State<LedgerApp>{
   ThemeMode mode=ThemeMode.system;
+  late final BookStore books=BookStore(widget.db);
   @override void initState(){super.initState();widget.db.preference('theme').then((v){if(mounted)setState(()=>mode=ThemeMode.values.firstWhere((m)=>m.name==v,orElse:()=>ThemeMode.system));});}
   ThemeData theme(Brightness brightness)=>bookeeTheme(brightness);
   @override Widget build(BuildContext context)=>MaterialApp(
     title:'步齐记账',debugShowCheckedModeBanner:false,locale:const Locale('zh','CN'),
     supportedLocales:const [Locale('zh','CN'),Locale('en','US')],localizationsDelegates:GlobalMaterialLocalizations.delegates,
     theme:theme(Brightness.light),darkTheme:theme(Brightness.dark),themeMode:mode,
-    home:Home(widget.db,feedback:widget.feedback,mode:mode,onTheme:(v){setState(()=>mode=v);widget.db.setPreference('theme',v.name);}),
+    home:Home(books,feedback:widget.feedback,mode:mode,onTheme:(v){setState(()=>mode=v);widget.db.setPreference('theme',v.name);}),
   );
 }
 class Home extends StatefulWidget {
-  final LedgerStore db;
+  final BookStore db;
   final ThemeMode mode;
   final ValueChanged<ThemeMode> onTheme;
   final EntryFeedback feedback;
@@ -65,7 +68,12 @@ class Home extends StatefulWidget {
   @override State<Home> createState()=>_HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
+  List<LedgerBook> books=[];
+  String get bookName=>books.where((b)=>b.id==widget.db.active).firstOrNull?.name??'默认账本';
+  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&!busy)_load();}
+  @override void dispose(){WidgetsBinding.instance.removeObserver(this);super.dispose();}
+  Future<void> initializeBooks()async{try{await widget.db.initialize();await _load();}catch(e){if(mounted)setState(()=>error=e.toString());}}
   LedgerSnapshot? data;
   AssetTotals assetTotals=AssetTotals.zero;
   int page=0;
@@ -108,11 +116,12 @@ class _HomeState extends State<Home> {
     await action(()async{await reminder.enable(time.hour,time.minute);await widget.db.setPreference('daily_reminder',value);if(mounted)setState(()=>reminderTime=value);});
   }
   String? error;
-  @override void initState(){super.initState();period=LedgerPeriod('年',DateTime.now());_load();widget.db.preference('cloud').then((v){if(mounted&&v!=null)setState(()=>cloudProvider=v);});widget.db.preference('entry_sound').then((v){if(mounted&&v!=null)setState(()=>soundEnabled=v!='off');});widget.db.preference('hide_totals').then((v){if(mounted&&v!=null)setState(()=>hideTotals=v=='on');});widget.db.preference('daily_reminder').then((v){if(mounted&&v!=null&&RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(v))setState(()=>reminderTime=v);});}
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);period=LedgerPeriod('年',DateTime.now());initializeBooks();widget.db.preference('cloud').then((v){if(mounted&&v!=null)setState(()=>cloudProvider=v);});widget.db.preference('entry_sound').then((v){if(mounted&&v!=null)setState(()=>soundEnabled=v!='off');});widget.db.preference('hide_totals').then((v){if(mounted&&v!=null)setState(()=>hideTotals=v=='on');});widget.db.preference('daily_reminder').then((v){if(mounted&&v!=null&&RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(v))setState(()=>reminderTime=v);});}
   Future<void> _load() async {
     try {
-      final s=await widget.db.snapshot();
-      if(mounted) setState((){data=s;assetTotals=s.assetTotals??AssetTotals.zero;error=null;});
+      await widget.db.catchUp(DateTime.now());
+      final s=await widget.db.snapshot(),all=await widget.db.allBooks();
+      if(mounted) setState((){data=s;books=all;assetTotals=s.assetTotals??AssetTotals.zero;error=null;});
     } catch(e){if(mounted)setState(()=>error=e.toString());}
   }
   void notice(String s){if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
@@ -143,7 +152,7 @@ class _HomeState extends State<Home> {
     return box is RenderBox&&box.hasSize?box.localToGlobal(Offset.zero)&box.size:null;
   }
   Future<void> exportWorkbook() async => action(()async {
-    final bytes=LedgerWorkbook.encode(data!);
+    final bytes=LedgerWorkbook.encode(await widget.db.fullSnapshot());
     final name='账本_${DateTime.now().millisecondsSinceEpoch}.xlsx';
     await Share.shareXFiles([XFile.fromData(bytes,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name:name)],
       fileNameOverrides:[name],text:'步齐记账 Excel 备份',sharePositionOrigin:shareOrigin);
@@ -154,8 +163,8 @@ class _HomeState extends State<Home> {
     final assetNote=s.assetTotals==null?'旧版文件不含资产，将保留本机资产。':'资产和负债将同时恢复。';
     final annualNote=s.annualBudgets==null?'旧版文件不含年预算，将保留本机年预算。':'年预算将同时恢复。';
     if(!await confirm('恢复并替换本机账本？',
-      '文件包含 ${s.entries.length} 条明细、${s.history.length} 条历史分类汇总、${s.budgets.length} 条预算。确认后将替换本机账本。$assetNote$annualNote 请先单独导出当前账本。')) return;
-    await widget.db.replace(s);await _load();notice('恢复成功');
+      '文件包含 ${1+(s.books?.length??0)} 个账本、默认账本 ${s.entries.length} 条明细。确认后将替换文件包含的账本。${s.books==null?'旧版备份将保留其他账本、定时规则及同编号账单标签。':'同时恢复标签和定时规则。'}$assetNote$annualNote 请先单独导出当前账本。')) return;
+    await widget.db.restoreLibrary(s);await _load();notice('恢复成功');
   }
   Future<void> importWorkbook() async=>action(()async{
     final picked=await selector.openFile(acceptedTypeGroups:const [selector.XTypeGroup(
@@ -185,7 +194,7 @@ class _HomeState extends State<Home> {
   Future<void> uploadCloud()async{
     if(!await confirm('备份到 $cloudProvider？','账本含私人数据，请选择自己的私有云空间。'))return;
     await action(()async{
-      final bytes=LedgerWorkbook.encode(data!);
+      final bytes=LedgerWorkbook.encode(await widget.db.fullSnapshot());
       if(cloudProvider=='Cloudflare'){await CloudBackup.upload(bytes);notice('云端备份成功');}
       else if(AppUpdater.isIOS){
         final name='bookee_${DateTime.now().millisecondsSinceEpoch}.xlsx';
@@ -229,7 +238,12 @@ class _HomeState extends State<Home> {
       child:Scaffold(
       body:TotalsVisibility(hidden:hideTotals,child:GlassBackdrop(child:SafeArea(bottom:false,child:data==null
         ? Center(child:error==null?const CircularProgressIndicator():Text('读取失败：$error'))
-        : IndexedStack(index:page,children:[
+        : Column(children:[
+          if(page<=2)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,2),child:Row(children:[
+            TextButton.icon(key:const ValueKey('book-selector'),onPressed:busy?null:manageBooks,icon:const Icon(Icons.book_outlined,size:18),label:Text(bookName)),
+            const Spacer(),
+          ])),
+          Expanded(child:IndexedStack(index:page,children:[
           RecordsPane(data!,key:ValueKey(recordScope),initialType:recordType,initialCategory:recordCategory,initialPeriod:recordPeriod,
             onEdit:edit,onDelete:delete,onToggleTotals:()=>toggleTotals(!hideTotals)),
           overview(),
@@ -240,7 +254,7 @@ class _HomeState extends State<Home> {
             onDeleteAnnual:(b)async{if(await confirm('删除预算？','仅移除预算，不影响账单。'))await action(()async{
               await widget.db.removeAnnualBudget(b.year,b.category);await _load();notice('预算已删除');});}),
           settings(),
-        ])))),
+        ]))])))),
       floatingActionButton:page<=1&&data!=null?FloatingActionButton.extended(
         onPressed:busy?null:()=>edit(),
         icon:const Icon(Icons.add),label:const Text('记一笔')):null,
@@ -393,6 +407,32 @@ class _HomeState extends State<Home> {
       actions:[TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('关闭'))]));
   }
 
+  Future<void> manageBooks()async{
+    if(data==null||busy)return;
+    final selected=await showModalBottomSheet<String>(context:context,showDragHandle:true,isScrollControlled:true,
+      builder:(sheet)=>SafeArea(child:BookPicker(books,widget.db.active,onName:(b)=>Navigator.pop(sheet,'rename:${b.id}'),onDelete:(b)=>Navigator.pop(sheet,'delete:${b.id}'))));
+    if(selected==null||!mounted)return;
+    if(selected=='create'||selected.startsWith('rename:')){
+      final id=selected=='create'?null:selected.substring(7);
+      final existing=id==null?null:books.firstWhere((b)=>b.id==id).name;
+      final name=await showDialog<String>(context:context,builder:(_)=>BookNameDialog(existing));
+      if(name==null)return;
+      await action(()async{if(id==null){await widget.db.create(name);}else{await widget.db.rename(id,name);}recordScope++;await _load();});
+    }else if(selected.startsWith('delete:')){
+      final id=selected.substring(7),book=books.firstWhere((b)=>b.id==id);
+      if(await confirm('删除「${book.name}」？','将移除此账本及其全部明细、预算、资产和定时规则；请先备份。')){
+        await action(()async{await widget.db.deleteBook(id);recordScope++;await _load();});
+      }
+    }else{
+      await action(()async{await widget.db.select(selected);recordType='';recordCategory='';recordPeriod=null;recordScope++;await _load();});
+    }
+  }
+  Future<void> manageRecurring() async {
+    if(data==null||busy)return;
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>RecurringPage(widget.db)));
+    await _load();
+  }
+
   Widget settingsGroup(List<Widget> children)=>GlassPanel(padding:const EdgeInsets.fromLTRB(14,12,14,6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children));
   Widget settings()=>ListView(padding:const EdgeInsets.fromLTRB(18,10,18,30),children:[
     settingsGroup([const Text('外观',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
@@ -404,7 +444,9 @@ class _HomeState extends State<Home> {
     SwitchListTile(contentPadding:EdgeInsets.zero,secondary:const Icon(Icons.volume_up_outlined),title:const Text('记账音效'),value:soundEnabled,onChanged:(v)=>action(()async{await widget.db.setPreference('entry_sound',v?'on':'off');if(mounted)setState(()=>soundEnabled=v);})),]),
     const SizedBox(height:12),
     settingsGroup([const Text('记账设置',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
-      ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.notifications_outlined),title:const Text('定时提醒'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(reminderTime.isEmpty?'未开启':reminderTime),const Icon(Icons.chevron_right)]),onTap:busy?null:configureReminder),]),
+      ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.notifications_outlined),title:const Text('定时提醒'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(reminderTime.isEmpty?'未开启':reminderTime),const Icon(Icons.chevron_right)]),onTap:busy?null:configureReminder),
+      item(Icons.repeat,'定时记账',manageRecurring),
+      item(Icons.book_outlined,'账本管理',manageBooks),]),
     const SizedBox(height:12),
     settingsGroup([const Text('文件迁移',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     item(Icons.file_upload_outlined,'导出账本',exportWorkbook),

@@ -19,6 +19,7 @@ class EntryTile extends StatelessWidget {
       const SizedBox(width:15),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(entry.category,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w500)),
+        if(entry.tags.isNotEmpty)Text(entry.tags.map((t)=>'#$t').join('  '),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:scheme.primary,fontSize:12)),
         if(entry.note.isNotEmpty)Text(entry.note,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12)),
       ])),
       const SizedBox(width:12),
@@ -54,9 +55,10 @@ class _RecordsPaneState extends State<RecordsPane>{
   late String type,category;
   LedgerPeriod? period;
   bool searching=false;
+  String tag='';
   @override void initState(){super.initState();type=widget.initialType;category=widget.initialCategory;period=widget.initialPeriod??LedgerPeriod('月',DateTime.now());}
   @override void dispose(){search.dispose();super.dispose();}
-  void reset(){setState((){search.clear();type='';category='';period=LedgerPeriod('月',DateTime.now());searching=false;});}
+  void reset(){setState((){search.clear();type='';category='';period=LedgerPeriod('月',DateTime.now());searching=false;tag='';});}
   Future<void> pickPeriod()async{
     FocusScope.of(context).unfocus();
     final selected=await showDialog<DateTime>(context:context,builder:(_)=>RecordMonthDialog(period?.anchor??DateTime.now()));
@@ -88,10 +90,11 @@ class _RecordsPaneState extends State<RecordsPane>{
     final s=widget.data,scheme=Theme.of(context).colorScheme;
     final categories=<String>{if(type.isEmpty)...(s.categories['expense']??[]),if(type.isEmpty)...(s.categories['income']??[]),
       if(type.isNotEmpty)...(s.categories[type]??[]),if(category.isNotEmpty)category};
-    final entries=filterEntries(s.entries,query:search.text,type:type,category:category,period:period);
+    final tagChoices=<String>{for(final e in s.entries)...e.tags}.toList()..sort();
+    final entries=filterEntries(s.entries,query:search.text,type:type,category:category,period:period).where((e)=>tag.isEmpty||e.tags.contains(tag)).toList();
     final groups=<String,List<LedgerEntry>>{};
     for(final e in entries){groups.putIfAbsent(e.date,()=>[]).add(e);}
-    final filtered=type.isNotEmpty||category.isNotEmpty||search.text.isNotEmpty;
+    final filtered=type.isNotEmpty||category.isNotEmpty||search.text.isNotEmpty||tag.isNotEmpty;
     return ListView(padding:const EdgeInsets.fromLTRB(0,8,0,100),children:[
       Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:summary(cashFlow(entries),scheme)),
       Padding(padding:const EdgeInsets.fromLTRB(12,8,8,6),child:Row(children:[
@@ -102,8 +105,10 @@ class _RecordsPaneState extends State<RecordsPane>{
         if(widget.onToggleTotals!=null)IconButton(tooltip:TotalsVisibility.of(context)?'显示总金额':'隐藏总金额',onPressed:widget.onToggleTotals,icon:Icon(TotalsVisibility.of(context)?Icons.visibility_off_outlined:Icons.visibility_outlined)),
         IconButton(tooltip:'搜索账单',onPressed:()=>setState(()=>searching=!searching),icon:Icon(searching?Icons.search_off:Icons.search)),
       ])),
+      if(tagChoices.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Align(alignment:Alignment.centerLeft,
+        child:CompactChoice<String>(value:tagChoices.contains(tag)?tag:'',values:['',...tagChoices],label:(v)=>v.isEmpty?'全部标签':'#$v',icon:(_)=>Icons.label_outline,onChange:(v)=>setState(()=>tag=v)))),
       if(searching)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,10),child:TextField(controller:search,onChanged:(_)=>setState((){}),
-        decoration:InputDecoration(hintText:'搜索备注、分类、日期或金额',prefixIcon:const Icon(Icons.search),
+        decoration:InputDecoration(hintText:'搜索备注、标签、分类、日期或金额',prefixIcon:const Icon(Icons.search),
           suffixIcon:search.text.isEmpty?null:IconButton(tooltip:'清空搜索',onPressed:()=>setState(search.clear),icon:const Icon(Icons.close))))),
       if(filtered)Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
         Expanded(child:Text('账单 · ${entries.length} 笔',style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),

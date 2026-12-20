@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:convert';
 import 'package:excel/excel.dart';
 import 'package:bookee/domain/models.dart';
 import 'package:bookee/domain/asset_totals.dart';
@@ -19,7 +20,24 @@ class LedgerWorkbook {
     for(final e in headers.entries) {
       book[e.key].appendRow(e.value.map((v)=>TextCellValue(v)).toList());
     }
-    book['Meta'].appendRow([TextCellValue('format_version'),IntCellValue(5)]);
+    final extended=snapshot.books!=null||snapshot.rules!=null||snapshot.bookName!=null||snapshot.entries.any((e)=>e.tags.isNotEmpty);
+    book['Meta'].appendRow([TextCellValue('format_version'),IntCellValue(extended?6:5)]);
+    if(extended){
+      book['Tags'].appendRow([TextCellValue('id'),TextCellValue('tag')]);
+      for(final e in snapshot.entries){for(final tag in normalizedTags(e.tags)){book['Tags'].appendRow([TextCellValue(e.id),TextCellValue(tag)]);}}
+      book['Library'].appendRow([TextCellValue('book_id'),TextCellValue('kind'),TextCellValue('value')]);
+      void add(String id,String kind,Object value)=>book['Library'].appendRow([TextCellValue(id),TextCellValue(kind),TextCellValue(jsonEncode(value))]);
+      add('default','name',snapshot.bookName??'日常账本');
+      for(final r in snapshot.rules??<RecurringRule>[])add('default','rules',r.toMap());
+      for(final b in snapshot.books??<LedgerBook>[]){
+        add(b.id,'name',b.name);
+        final data=bookSnapshotMap(b.data);
+        for(final k in ['categories','icons','assets'])add(b.id,k,data[k]);
+        for(final k in ['entries','history','budgets','annual','rules']){
+          for(final row in data[k] as List)add(b.id,k,row);
+        }
+      }
+    }
     for(final h in snapshot.history) {
       book['History'].appendRow([IntCellValue(h.year),TextCellValue(h.category),DoubleCellValue(h.cents / 100)]);
     }
@@ -61,7 +79,7 @@ class LedgerWorkbook {
       rows[e.key]=data.skip(1).where((r)=>r.any((v)=>v.trim().isNotEmpty)).map((r)=>List.generate(e.value.length,(i)=>i<r.length?r[i]:'')).toList();
     }
     final versions=rows['Meta']!.where((r)=>r[0]=='format_version').map((r)=>r[1]).toList();
-    if(versions.length!=1||!['1','2','3','4','5'].contains(versions.single)) throw const FormatException('不支持的备份版本');
+    if(versions.length!=1||!['1','2','3','4','5','6'].contains(versions.single)) throw const FormatException('不支持的备份版本');
     if(versions.single!='1'&&!rows.containsKey('Budgets')) throw const FormatException('缺少 Budgets 工作表');
     int positive(String value) {
       final v=parseMoney(value);
@@ -109,7 +127,7 @@ class LedgerWorkbook {
       budgets.add(LedgerBudget(r[0],category,positive(r[2])));
     }
     List<AnnualBudget>? annual;
-    if(versions.single=='5'){
+    if(['5','6'].contains(versions.single)){
       final records=rows['AnnualBudgets'];
       if(records==null)throw const FormatException('缺少 AnnualBudgets 工作表');
       annual=[];
@@ -127,20 +145,58 @@ class LedgerWorkbook {
     for(final b in budgets){if(b.category.isNotEmpty&&!cats['expense']!.contains(b.category))cats['expense']!.add(b.category);}
     for(final list in cats.values){if(list.isEmpty)list.add('其他');}
     final icons=<String,Map<String,String>>{};
-    if(['3','4','5'].contains(versions.single)&&!rows.containsKey('CategoryIcons'))throw const FormatException('缺少 CategoryIcons 工作表');
+    if(['3','4','5','6'].contains(versions.single)&&!rows.containsKey('CategoryIcons'))throw const FormatException('缺少 CategoryIcons 工作表');
     for(final r in rows['CategoryIcons']??<List<String>>[]){
       final t=type(r[0]),name=requiredText(r[1]);
       if(!cats[t]!.contains(name))throw const FormatException('图标对应分类不存在');
       icons.putIfAbsent(t,()=>{})[name]=requiredText(r[2]);
     }
     AssetTotals? assets;
-    if(['4','5'].contains(versions.single)){
+    if(['4','5','6'].contains(versions.single)){
       final records=rows['Assets'];
       if(records==null||records.length!=1)throw const FormatException('Assets 工作表必须包含一行资产及负债');
       final a=AssetTotals.parseAmount(records.single[0]),d=AssetTotals.parseAmount(records.single[1]);
       if(a==null||d==null)throw const FormatException('资产及负债必须为非负金额（元，最多两位小数）');
       assets=AssetTotals(a,d);
     }
-    return LedgerSnapshot(h,transactions,cats,budgets:budgets,annualBudgets:annual,categoryIcons:icons,assetTotals:assets);
+    var snapshot=LedgerSnapshot(h,transactions,cats,budgets:budgets,annualBudgets:annual,categoryIcons:icons,assetTotals:assets);
+    if(versions.single=='6'){
+      List<List<String>> sheet(String key,List<String> header){
+        final source=book.tables[key];if(source==null)throw FormatException('缺少工作表 $key');
+        final r=source.rows.map((row)=>row.map((c)=>c?.value?.toString()??'').toList()).toList();
+        if(r.isEmpty||r.first.length<header.length||List.generate(header.length,(i)=>r.first[i]).join('|')!=header.join('|'))throw FormatException('工作表 $key 表头无效');
+        return r.skip(1).where((row)=>row.any((v)=>v.isNotEmpty)).map((row){
+          if(row.length<header.length)throw FormatException('工作表 $key 字段不足');return row;
+        }).toList();
+      }
+      final tags=<String,List<String>>{};
+      for(final row in sheet('Tags',['id','tag'])){
+        if(!ids.contains(row[0])||row[1].trim().isEmpty)throw const FormatException('标签引用账单无效');
+        tags.putIfAbsent(row[0],()=>[]).add(row[1]);
+      }
+      snapshot=copySnapshot(snapshot,entries:transactions.map((e)=>LedgerEntry(id:e.id,type:e.type,category:e.category,note:e.note,date:e.date,cents:e.cents,tags:normalizedTags(tags[e.id]??[]))).toList());
+      final names=<String,String>{},data=<String,Map<String,dynamic>>{};
+      for(final row in sheet('Library',['book_id','kind','value'])){
+        final id=row[0],kind=row[1],value=jsonDecode(row[2]);
+        if(id.isEmpty)throw const FormatException('账本编号无效');
+        if(kind=='name'){
+          if(names.containsKey(id)||value is! String)throw const FormatException('账本名称无效');
+          names[id]=value;continue;
+        }
+        final fields=data.putIfAbsent(id,()=>{'entries':[],'history':[],'budgets':[],'annual':[],'rules':[]});
+        if(['entries','history','budgets','annual','rules'].contains(kind)){
+          if(id=='default'&&kind!='rules')throw const FormatException('默认账本重复数据');
+          (fields[kind] as List).add(value);
+        }else if(id!='default'&&['categories','icons','assets'].contains(kind)&&!fields.containsKey(kind)){fields[kind]=value;}
+        else{throw const FormatException('账本数据无效');}
+      }
+      if(!names.containsKey('default')||data.keys.any((k)=>!names.containsKey(k)))throw const FormatException('账本引用无效');
+      final rootRules=(data['default']?['rules']??[]) as List;
+      final extra={'name':names['default'],'rules':rootRules,'books':[
+        for(final name in names.entries)if(name.key!='default'){'id':name.key,'name':name.value,'data':data[name.key]??{}},
+      ]};
+      snapshot=decodeLibrary(snapshot,jsonEncode(extra));
+    }
+    return snapshot;
   }
 }
