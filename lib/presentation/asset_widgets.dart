@@ -12,7 +12,7 @@ class AssetSummaryCard extends StatelessWidget {
         Text(label,style:TextStyle(fontSize:12,color:scheme.onSurfaceVariant)),
         const SizedBox(height:6),
         FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
-          child:Text('¥${money(cents)}',key:ValueKey('asset-$label'),style:TextStyle(fontSize:19,
+          child:Text('¥${displayTotal(context,cents)}',key:ValueKey('asset-$label'),style:TextStyle(fontSize:19,
             fontWeight:net?FontWeight.w700:FontWeight.w500,
             color:net?(cents<0?scheme.error:scheme.primary):scheme.onSurface))),
       ]));

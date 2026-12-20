@@ -6,6 +6,24 @@ import 'package:bookee/domain/models.dart';
 import 'package:bookee/application/entry_feedback.dart';
 
 void main() {
+  testWidgets('aggregate privacy persists without modifying individual bills',(tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,900));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    await store.save(LedgerEntry(id:'privacy-test',type:'expense',category:'餐饮',note:'午餐',date:dateKey(DateTime.now()),cents:1234));
+    await tester.pumpWidget(LedgerApp(store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('隐藏总金额'));await tester.pumpAndSettle();
+    expect(await store.preference('hide_totals'),'on');
+    expect(find.text('¥••••'),findsNWidgets(2));
+    expect(find.text('-¥12.34'),findsOneWidget);
+    expect((await store.snapshot()).entries.single.cents,1234);
+    await tester.tap(find.byTooltip('显示总金额'));await tester.pumpAndSettle();
+    expect(await store.preference('hide_totals'),'off');
+    expect(find.text('¥••••'),findsNothing);
+    await tester.binding.setSurfaceSize(null);
+  });
+
   testWidgets('entry cues are distinct; complete only after successful persistence, no success toast',(tester) async {
     await tester.binding.setSurfaceSize(const Size(420,900));
     final store=_SoundTestStore();

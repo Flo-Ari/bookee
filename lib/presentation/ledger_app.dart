@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../application/ledger_service.dart';
 import '../application/entry_feedback.dart';
 import '../infrastructure/entry_audio.dart';
+import '../infrastructure/reminders.dart';
 import '../domain/category_rules.dart';
 import '../domain/amount_draft.dart';
 import '../domain/asset_totals.dart';
@@ -78,10 +79,36 @@ class _HomeState extends State<Home> {
   int annualBillYear=DateTime.now().year;
   LedgerPeriod period=LedgerPeriod('年',DateTime.now());
   String type='expense';
-  bool busy=false,soundEnabled=true;
+  bool busy=false,soundEnabled=true,hideTotals=false;
+  Future<void> toggleTotals(bool value) async {
+    await action(()async{await widget.db.setPreference('hide_totals',value?'on':'off');if(mounted)setState(()=>hideTotals=value);});
+  }
   void entryCue(EntryCue cue){if(soundEnabled)widget.feedback(cue);}
+  final reminder=LedgerReminder();
+  String reminderTime='';
+  Future<void> configureReminder() async {
+    final saved=reminderTime.split(':');
+    final initial=saved.length==2?TimeOfDay(hour:int.parse(saved.first),minute:int.parse(saved.last)):const TimeOfDay(hour:20,minute:0);
+    final next=await showDialog<String>(context:context,builder:(dialog)=>AlertDialog(
+      title:const Text('定时提醒'),
+      content:Text(reminderTime.isEmpty?'每天提醒你记账。':'每天 $reminderTime 提醒记账。'),
+      actions:[
+        if(reminderTime.isNotEmpty)TextButton(onPressed:()=>Navigator.pop(dialog,'off'),child:const Text('关闭提醒')),
+        TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('取消')),
+        FilledButton(onPressed:()=>Navigator.pop(dialog,'time'),child:const Text('设置时间')),
+      ]));
+    if(next==null||!mounted)return;
+    if(next=='off'){
+      await action(()async{await reminder.disable();await widget.db.setPreference('daily_reminder','');if(mounted)setState(()=>reminderTime='');});
+      return;
+    }
+    final time=await showTimePicker(context:context,initialTime:initial);
+    if(time==null||!mounted)return;
+    final value='${time.hour.toString().padLeft(2,'0')}:${time.minute.toString().padLeft(2,'0')}';
+    await action(()async{await reminder.enable(time.hour,time.minute);await widget.db.setPreference('daily_reminder',value);if(mounted)setState(()=>reminderTime=value);});
+  }
   String? error;
-  @override void initState(){super.initState();period=LedgerPeriod('年',DateTime.now());_load();widget.db.preference('cloud').then((v){if(mounted&&v!=null)setState(()=>cloudProvider=v);});widget.db.preference('entry_sound').then((v){if(mounted&&v!=null)setState(()=>soundEnabled=v!='off');});}
+  @override void initState(){super.initState();period=LedgerPeriod('年',DateTime.now());_load();widget.db.preference('cloud').then((v){if(mounted&&v!=null)setState(()=>cloudProvider=v);});widget.db.preference('entry_sound').then((v){if(mounted&&v!=null)setState(()=>soundEnabled=v!='off');});widget.db.preference('hide_totals').then((v){if(mounted&&v!=null)setState(()=>hideTotals=v=='on');});widget.db.preference('daily_reminder').then((v){if(mounted&&v!=null&&RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(v))setState(()=>reminderTime=v);});}
   Future<void> _load() async {
     try {
       final s=await widget.db.snapshot();
@@ -200,11 +227,11 @@ class _HomeState extends State<Home> {
         statusBarColor:Colors.transparent,systemNavigationBarColor:Theme.of(context).colorScheme.surface,
         systemNavigationBarIconBrightness:dark?Brightness.light:Brightness.dark),
       child:Scaffold(
-      body:GlassBackdrop(child:SafeArea(bottom:false,child:data==null
+      body:TotalsVisibility(hidden:hideTotals,child:GlassBackdrop(child:SafeArea(bottom:false,child:data==null
         ? Center(child:error==null?const CircularProgressIndicator():Text('读取失败：$error'))
         : IndexedStack(index:page,children:[
           RecordsPane(data!,key:ValueKey(recordScope),initialType:recordType,initialCategory:recordCategory,initialPeriod:recordPeriod,
-            onEdit:edit,onDelete:delete),
+            onEdit:edit,onDelete:delete,onToggleTotals:()=>toggleTotals(!hideTotals)),
           overview(),
           OtherPane(data!,assetTotals:assetTotals,onAssets:busy?null:editAssets,onSave:(b)=>action(()async{await widget.db.saveBudget(b);await _load();notice('预算已保存');}),
             onDelete:(b)async{if(await confirm('删除预算？','仅移除预算，不影响账单。'))await action(()async{
@@ -213,7 +240,7 @@ class _HomeState extends State<Home> {
             onDeleteAnnual:(b)async{if(await confirm('删除预算？','仅移除预算，不影响账单。'))await action(()async{
               await widget.db.removeAnnualBudget(b.year,b.category);await _load();notice('预算已删除');});}),
           settings(),
-        ]))),
+        ])))),
       floatingActionButton:page<=1&&data!=null?FloatingActionButton.extended(
         onPressed:busy?null:()=>edit(),
         icon:const Icon(Icons.add),label:const Text('记一笔')):null,
@@ -373,7 +400,11 @@ class _HomeState extends State<Home> {
       trailing:CompactChoice<ThemeMode>(value:widget.mode,values:ThemeMode.values,
         label:(v)=>switch(v){ThemeMode.system=>'跟随系统',ThemeMode.light=>'浅色',ThemeMode.dark=>'深色'},
         icon:(v)=>switch(v){ThemeMode.system=>Icons.brightness_auto,ThemeMode.light=>Icons.light_mode_outlined,ThemeMode.dark=>Icons.dark_mode_outlined},onChange:widget.onTheme)),
+    SwitchListTile(contentPadding:EdgeInsets.zero,secondary:const Icon(Icons.visibility_off_outlined),title:const Text('隐藏总金额'),value:hideTotals,onChanged:toggleTotals),
     SwitchListTile(contentPadding:EdgeInsets.zero,secondary:const Icon(Icons.volume_up_outlined),title:const Text('记账音效'),value:soundEnabled,onChanged:(v)=>action(()async{await widget.db.setPreference('entry_sound',v?'on':'off');if(mounted)setState(()=>soundEnabled=v);})),]),
+    const SizedBox(height:12),
+    settingsGroup([const Text('记账设置',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+      ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.notifications_outlined),title:const Text('定时提醒'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(reminderTime.isEmpty?'未开启':reminderTime),const Icon(Icons.chevron_right)]),onTap:busy?null:configureReminder),]),
     const SizedBox(height:12),
     settingsGroup([const Text('文件迁移',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     item(Icons.file_upload_outlined,'导出账本',exportWorkbook),
@@ -411,7 +442,7 @@ class CategoryRow extends StatelessWidget{
       const SizedBox(width:12),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[Expanded(child:Text(name,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:15))),
-          Text('¥${money(cents)}',style:const TextStyle(fontSize:15,fontWeight:FontWeight.w600))]),
+          Text('¥${displayTotal(context,cents)}',style:const TextStyle(fontSize:15,fontWeight:FontWeight.w600))]),
         const SizedBox(height:8),Row(children:[Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(4),
           child:LinearProgressIndicator(minHeight:6,value:cents/max,backgroundColor:Theme.of(context).colorScheme.surfaceContainerHighest,color:Theme.of(context).colorScheme.primary))),
           const SizedBox(width:10),SizedBox(width:46,child:Text('${percent.toStringAsFixed(1)}%',textAlign:TextAlign.right,
