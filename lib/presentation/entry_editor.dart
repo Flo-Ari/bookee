@@ -274,6 +274,7 @@ class _EditorState extends State<Editor>{
             if(picked!=null&&mounted)setState(()=>tags=picked);
           }),
         ]),
+        if(tags.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:4),child:Text(tags.map((t)=>'#$t').join('  '),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:scheme.primary,fontSize:12))),
         if(notes.isNotEmpty&&!keyboardOpen)SizedBox(height:40,child:ListView(scrollDirection:Axis.horizontal,padding:EdgeInsets.zero,children:[
           for(final n in notes)Padding(padding:const EdgeInsets.only(right:6),
             child:ActionChip(label:Text(n,maxLines:1,overflow:TextOverflow.ellipsis),onPressed:(){widget.feedback(EntryCue.note);setState(()=>note.text=n);})),
