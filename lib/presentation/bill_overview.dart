@@ -16,7 +16,7 @@ class BillBalanceCard extends StatelessWidget {
       Text(label,style:TextStyle(color:scheme.onSurface,fontSize:13)),
       const SizedBox(height:4),
       FittedBox(alignment:Alignment.centerLeft,fit:BoxFit.scaleDown,
-        child:Text('¥${money(value)}',style:TextStyle(color:scheme.onSurface,fontWeight:FontWeight.w700,fontSize:18))),
+        child:Text('¥${displayTotal(context,value)}',style:TextStyle(color:scheme.onSurface,fontWeight:FontWeight.w700,fontSize:18))),
     ]);
     return GlassPanel(padding:const EdgeInsets.all(18),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -29,7 +29,7 @@ class BillBalanceCard extends StatelessWidget {
             onPressed:index>=0&&index<ordered.length-1?()=>onYearChanged(ordered[index+1]):null,icon:const Icon(Icons.arrow_right,size:26)),
         ]),
         const SizedBox(height:5),
-        FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text('¥${money(flow.balance)}',
+        FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text('¥${displayTotal(context,flow.balance)}',
           key:const ValueKey('annual-balance'),style:TextStyle(fontSize:32,fontWeight:FontWeight.w800,color:scheme.primary))),
         const SizedBox(height:16),
         Row(children:[
@@ -40,7 +40,7 @@ class BillBalanceCard extends StatelessWidget {
         ]),
         if(undated>0)...[
           const SizedBox(height:12),
-          Text('含未分月的历史支出 ¥${money(undated)}',style:TextStyle(fontSize:12,color:scheme.onSurface)),
+          Text('含未分月的历史支出 ¥${displayTotal(context,undated)}',style:TextStyle(fontSize:12,color:scheme.onSurface)),
         ],
       ]));
   }
@@ -73,8 +73,8 @@ class BillTable extends StatelessWidget {
           InkWell(key:ValueKey('bill-${row.period.kind}-${dateKey(row.period.start)}'),
             onTap:()=>onSelect(row.period),child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:13),
               child:Row(children:[
-                cell(row.label,first:true),cell(money(row.flow.income)),
-                cell(money(row.flow.expense)),cell(money(row.flow.balance),negative:row.flow.balance<0),
+                cell(row.label,first:true),cell(displayTotal(context,row.flow.income)),
+                cell(displayTotal(context,row.flow.expense)),cell(displayTotal(context,row.flow.balance),negative:row.flow.balance<0),
                 Icon(Icons.chevron_right,size:20,color:scheme.onSurfaceVariant),
               ]))),
         ],
@@ -110,7 +110,7 @@ class DailyBillCalendar extends StatelessWidget {
             final day=index-offset+1,date=DateTime(month.year,month.month,index-offset+1);
             final key=dateKey(date),flow=flows[key],today=key==dateKey(DateTime.now());
             Widget amount(String prefix,int cents,Color color)=>Expanded(child:Center(child:FittedBox(
-              fit:BoxFit.scaleDown,child:Text('$prefix${money(cents)}',style:TextStyle(fontSize:10.5,color:color,fontWeight:FontWeight.w600)))));
+              fit:BoxFit.scaleDown,child:Text('$prefix${displayTotal(context,cents)}',style:TextStyle(fontSize:10.5,color:color,fontWeight:FontWeight.w600)))));
             return Semantics(label:key,button:flow!=null,child:InkWell(
               key:ValueKey('daily-bill-$key'),onTap:flow==null?null:()=>onSelect(LedgerPeriod('日',date)),
               borderRadius:BorderRadius.circular(8),

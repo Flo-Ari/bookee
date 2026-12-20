@@ -6,6 +6,53 @@ import 'package:bookee/domain/models.dart';
 import 'package:bookee/application/entry_feedback.dart';
 
 void main() {
+  testWidgets('aggregate privacy persists without modifying individual bills',(tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,900));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    await store.save(LedgerEntry(id:'privacy-test',type:'expense',category:'餐饮',note:'午餐',date:dateKey(DateTime.now()),cents:1234));
+    await tester.pumpWidget(LedgerApp(store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('隐藏总金额'));await tester.pumpAndSettle();
+    expect(await store.preference('hide_totals'),'on');
+    expect(find.text('¥••••'),findsNWidgets(2));
+    expect(find.text('-¥12.34'),findsOneWidget);
+    expect((await store.snapshot()).entries.single.cents,1234);
+    await tester.tap(find.byTooltip('显示总金额'));await tester.pumpAndSettle();
+    expect(await store.preference('hide_totals'),'off');
+    expect(find.text('¥••••'),findsNothing);
+    await tester.binding.setSurfaceSize(null);
+  });
+
+  testWidgets('create and switch ledger and attach tags to an entry',(tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,900));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    await store.save(LedgerEntry(id:'old',type:'expense',category:'餐饮',note:'旧账单',date:dateKey(DateTime.now()),cents:100));
+    await tester.pumpWidget(LedgerApp(store));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('book-selector')));await tester.pumpAndSettle();
+    await tester.tap(find.text('新建账本'));await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField),'出行');await tester.tap(find.text('保存'));await tester.pumpAndSettle();
+    expect(find.text('旧账单'),findsNothing);
+    await tester.tap(find.text('记一笔'));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加标签'));await tester.pumpAndSettle();
+    await tester.enterText(find.descendant(of:find.byType(AlertDialog),matching:find.byType(TextField)),'旅行');
+    await tester.tap(find.byTooltip('添加新标签'));await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of:find.byType(AlertDialog),matching:find.text('完成')));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('amount-key-2')));await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('amount-key-done')));await tester.pumpAndSettle();
+    expect(find.text('#旅行'),findsOneWidget);
+    final snapshot=await store.snapshot();
+    expect(snapshot.entries.single.id,'old');
+    expect(snapshot.books!.single.data.entries.single.tags,['旅行']);
+    await tester.tap(find.byKey(const ValueKey('book-selector')));await tester.pumpAndSettle();
+    await tester.tap(find.text('默认账本'));await tester.pumpAndSettle();
+    expect(find.text('旧账单'),findsOneWidget);
+    expect(find.text('#旅行'),findsNothing);
+    await tester.binding.setSurfaceSize(null);
+  });
+
   testWidgets('entry cues are distinct; complete only after successful persistence, no success toast',(tester) async {
     await tester.binding.setSurfaceSize(const Size(420,900));
     final store=_SoundTestStore();

@@ -19,6 +19,7 @@ class _EditorState extends State<Editor>{
   late AmountDraft amount;
   bool replaceInitialAmount=false;
   late TextEditingController note;
+  List<String> tags=[];
   bool editing=false,changing=false;
   String? error;
   final random=Random.secure();
@@ -93,7 +94,7 @@ class _EditorState extends State<Editor>{
     explicitDate=e!=null||dateKey(date)!=dateKey(DateTime.now());
     amount=e==null?const AmountDraft():AmountDraft(money(e.cents));
     replaceInitialAmount=e!=null;
-    note=TextEditingController(text:e?.note??'');
+    note=TextEditingController(text:e?.note??'');tags=List.of(e?.tags??[]);
   }
 
   @override void dispose(){stopDragScroll();gridScroll.dispose();note.dispose();super.dispose();}
@@ -161,7 +162,7 @@ class _EditorState extends State<Editor>{
     }
     FocusScope.of(context).unfocus();
     final id=widget.initial?.id??List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
-    Navigator.pop(context,LedgerEntry(id:id,type:type,category:category!,note:note.text.trim(),date:dateKey(date),cents:cents));
+    Navigator.pop(context,LedgerEntry(id:id,type:type,category:category!,note:note.text.trim(),date:dateKey(date),cents:cents,tags:tags));
   }
 
   void pressAmount(String key){
@@ -263,11 +264,17 @@ class _EditorState extends State<Editor>{
           Text('= ¥${money(total)}',textAlign:TextAlign.right,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:13)),
         if(error!=null)Text(error!,style:TextStyle(color:scheme.error,fontSize:12)),
         const SizedBox(height:6),
-        TextField(key:const ValueKey('entry-note'),controller:note,maxLength:200,maxLines:1,
+        Row(children:[Expanded(child:TextField(key:const ValueKey('entry-note'),controller:note,maxLength:200,maxLines:1,
           textInputAction:TextInputAction.done,onTap:()=>widget.feedback(EntryCue.note),onChanged:(_)=>widget.feedback(EntryCue.note),onSubmitted:(_)=>FocusScope.of(context).unfocus(),
           onTapOutside:(_)=>FocusScope.of(context).unfocus(),
           decoration:const InputDecoration(hintText:'备注（选填）',counterText:'',isDense:true,
-            contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:12))),
+            contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:12)))),
+          IconButton(tooltip:tags.isEmpty?'添加标签':'编辑标签（${tags.length}）',icon:Icon(tags.isEmpty?Icons.label_outline:Icons.label,color:scheme.primary),onPressed:()async{
+            FocusScope.of(context).unfocus();final picked=await showDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,{for(final e in data.entries)...e.tags}.toList()));
+            if(picked!=null&&mounted)setState(()=>tags=picked);
+          }),
+        ]),
+        if(tags.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:4),child:Text(tags.map((t)=>'#$t').join('  '),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:scheme.primary,fontSize:12))),
         if(notes.isNotEmpty&&!keyboardOpen)SizedBox(height:40,child:ListView(scrollDirection:Axis.horizontal,padding:EdgeInsets.zero,children:[
           for(final n in notes)Padding(padding:const EdgeInsets.only(right:6),
             child:ActionChip(label:Text(n,maxLines:1,overflow:TextOverflow.ellipsis),onPressed:(){widget.feedback(EntryCue.note);setState(()=>note.text=n);})),

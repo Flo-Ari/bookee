@@ -15,11 +15,11 @@ class LedgerDatabase implements LedgerStore {
   static Future<void> createBudgets(DatabaseExecutor d)=>d.execute('CREATE TABLE budgets(month TEXT NOT NULL,category TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>0),PRIMARY KEY(month,category))');
   static Future<void> createAnnualBudgets(DatabaseExecutor d)=>d.execute('CREATE TABLE annual_budgets(year INTEGER NOT NULL CHECK(year BETWEEN 1900 AND 2200),category TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>0),PRIMARY KEY(year,category))');
   Future<void> open() async {
-    db=await openDatabase(databasePath??p.join(await getDatabasesPath(),'pocket_ledger.db'),version:4,onUpgrade:(d,old,_)async{if(old<2)await createBudgets(d);if(old<3){await d.execute("ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT ''");await d.execute('CREATE TABLE preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL)');await d.execute("INSERT OR IGNORE INTO categories(type,name) SELECT DISTINCT type,category FROM entries");await d.execute("INSERT OR IGNORE INTO categories(type,name) SELECT 'expense',category FROM history");await d.execute("INSERT OR IGNORE INTO categories(type,name) SELECT 'expense',category FROM budgets WHERE category<>''");}if(old<4)await createAnnualBudgets(d);},onCreate:(d,_) async {
+    db=await openDatabase(databasePath??p.join(await getDatabasesPath(),'pocket_ledger.db'),version:5,onUpgrade:(d,old,_)async{if(old<2)await createBudgets(d);if(old<3){await d.execute("ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT ''");await d.execute('CREATE TABLE preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL)');await d.execute("INSERT OR IGNORE INTO categories(type,name) SELECT DISTINCT type,category FROM entries");await d.execute("INSERT OR IGNORE INTO categories(type,name) SELECT 'expense',category FROM history");await d.execute("INSERT OR IGNORE INTO categories(type,name) SELECT 'expense',category FROM budgets WHERE category<>''");}if(old<4)await createAnnualBudgets(d);if(old<5)await d.execute("ALTER TABLE entries ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");},onCreate:(d,_) async {
       await createBudgets(d);
       await createAnnualBudgets(d);
       await d.execute('CREATE TABLE preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
-      await d.execute("CREATE TABLE entries(id TEXT PRIMARY KEY,type TEXT NOT NULL CHECK(type IN ('expense','income')),category TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>0),date TEXT NOT NULL,note TEXT NOT NULL)");
+      await d.execute("CREATE TABLE entries(id TEXT PRIMARY KEY,type TEXT NOT NULL CHECK(type IN ('expense','income')),category TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>0),date TEXT NOT NULL,note TEXT NOT NULL,tags TEXT NOT NULL DEFAULT '[]')");
       await d.execute('CREATE INDEX entries_date ON entries(date DESC)');
       await d.execute('CREATE TABLE history(year INTEGER NOT NULL,category TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>0),PRIMARY KEY(year,category))');
       await d.execute("CREATE TABLE categories(type TEXT NOT NULL CHECK(type IN ('expense','income')),name TEXT NOT NULL,icon TEXT NOT NULL DEFAULT '',PRIMARY KEY(type,name))");
@@ -42,7 +42,9 @@ class LedgerDatabase implements LedgerStore {
     final annual=(await txn.query('annual_budgets',orderBy:'year DESC,category')).map(AnnualBudget.fromMap).toList();
     final assets=await txn.query('preferences',where:'key=?',whereArgs:[AssetTotals.preferenceKey]);
     final totals=assets.isEmpty?null:AssetTotals.decode(assets.first['value'] as String);
-    return LedgerSnapshot(h,e,cats,budgets:budgets,annualBudgets:annual,categoryIcons:icons,assetTotals:totals);
+    final s=LedgerSnapshot(h,e,cats,budgets:budgets,annualBudgets:annual,categoryIcons:icons,assetTotals:totals);
+    final library=await txn.query('preferences',where:'key=?',whereArgs:['book_library_v1']);
+    return library.isEmpty?s:decodeLibrary(s,library.first['value'] as String);
   });
   Future<String?> preference(String key)async{final rows=await db.query('preferences',where:'key=?',whereArgs:[key]);return rows.isEmpty?null:rows.first['value'] as String;}
   Future<void> setPreference(String key,String value)async{await db.insert('preferences',{'key':key,'value':value},conflictAlgorithm:ConflictAlgorithm.replace);}
@@ -76,6 +78,10 @@ class LedgerDatabase implements LedgerStore {
   });
   Future<void> replace(LedgerSnapshot s)=>db.transaction((txn) async{
     // Legacy files have no asset field: preserve existing local balances.
+    if(s.books!=null||s.rules!=null||s.bookName!=null){
+      final encoded=encodeLibrary(s);decodeLibrary(s,encoded);
+      await txn.insert('preferences',{'key':'book_library_v1','value':encoded},conflictAlgorithm:ConflictAlgorithm.replace);
+    }
     if(s.assetTotals!=null)await txn.insert('preferences',{'key':AssetTotals.preferenceKey,'value':s.assetTotals!.encode()},conflictAlgorithm:ConflictAlgorithm.replace);
     await txn.delete('entries');await txn.delete('history');await txn.delete('categories');await txn.delete('budgets');
     if(s.annualBudgets!=null){

@@ -39,7 +39,8 @@ class LedgerDatabase implements LedgerStore {
   Future<LedgerSnapshot> snapshot() async {
     final list=_entries.values.toList()..sort((a,b)=>b.date.compareTo(a.date));
     final raw=_preferences[AssetTotals.preferenceKey];
-    return LedgerSnapshot(List.of(_history),list,_cats.map((k,v)=>MapEntry(k,List.of(v))),budgets:List.of(_budgets),annualBudgets:List.of(_annualBudgets),categoryIcons:_icons.map((k,v)=>MapEntry(k,Map.of(v))),assetTotals:raw==null?null:AssetTotals.decode(raw));
+    final s=LedgerSnapshot(List.of(_history),list,_cats.map((k,v)=>MapEntry(k,List.of(v))),budgets:List.of(_budgets),annualBudgets:List.of(_annualBudgets),categoryIcons:_icons.map((k,v)=>MapEntry(k,Map.of(v))),assetTotals:raw==null?null:AssetTotals.decode(raw));
+    final library=_preferences['book_library_v1'];return library==null?s:decodeLibrary(s,library);
   }
   Future<void> save(LedgerEntry e) async {
     _entries[e.id]=e;final c=_cats.putIfAbsent(e.type,()=>[]);if(!c.contains(e.category))c.add(e.category);
@@ -64,6 +65,7 @@ class LedgerDatabase implements LedgerStore {
     _cats[type]=List.of(order);
   }
   Future<void> replace(LedgerSnapshot s) async {
+    if(s.books!=null||s.rules!=null||s.bookName!=null){final encoded=encodeLibrary(s);decodeLibrary(s,encoded);_preferences['book_library_v1']=encoded;}
     if(s.assetTotals!=null)_preferences[AssetTotals.preferenceKey]=s.assetTotals!.encode();
     _history=List.of(s.history);_entries..clear()..addEntries(s.entries.map((e)=>MapEntry(e.id,e)));
     _icons=s.categoryIcons.map((k,v)=>MapEntry(k,Map.of(v)));

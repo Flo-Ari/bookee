@@ -49,7 +49,7 @@ if n!=1:raise SystemExit('Android application manifest not found')
 source=re.sub(r'<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>',bookee_label,source)
 
 permissions=[]
-for name in ['INTERNET','REQUEST_INSTALL_PACKAGES']:
+for name in ['INTERNET','REQUEST_INSTALL_PACKAGES','POST_NOTIFICATIONS','RECEIVE_BOOT_COMPLETED']:
     if f'android.permission.{name}' not in source:
         permissions.append(f'<uses-permission android:name="android.permission.{name}" />')
 if permissions:
@@ -63,7 +63,23 @@ if 'updatefiles' not in source:
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
         </provider>'''
     source=source.replace('</application>',provider+'\n    </application>',1)
+if 'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver' not in source:
+    receivers = """<receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>"""
+    source=source.replace('</application>',receivers+'\n    </application>',1)
 manifest.write_text(source,encoding='utf-8')
+notification_icon=root/'android/app/src/main/res/drawable/bookee_notification.xml'
+notification_icon.parent.mkdir(parents=True,exist_ok=True)
+notification_icon.write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M4,3 L19,3 L19,21 L4,21 Z M7,7 L16,7 L16,9 L7,9 Z M7,12 L16,12 L16,14 L7,14 Z M7,17 L13,17 L13,19 L7,19 Z" android:fillType="evenOdd"/>
+</vector>""")
 activity=root/'android/app/src/main/kotlin/cn/personal/ledger/pocket_ledger/MainActivity.kt'
 activity.parent.mkdir(parents=True,exist_ok=True)
 shutil.copy2(root/'android-template/MainActivity.kt',activity)
@@ -95,6 +111,11 @@ android {
     s,n=re.subn(pattern,'signingConfig = if (ledgerSigningFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")',s,count=1)
     if n!=1:raise SystemExit('Android Gradle release signing template changed; inspect before continuing')
     s+='\n dependencies { implementation("androidx.core:core:1.13.1") }\n'
+    gradle.write_text(s)
+s=gradle.read_text()
+if 'isCoreLibraryDesugaringEnabled' not in s:
+    s=s.replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
+    s+='\n dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
     gradle.write_text(s)
 apply_android(root/'android/app/src/main/res')
 apply_web(root/'web')
