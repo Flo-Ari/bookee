@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import '../application/entry_feedback.dart';
+import 'entry_audio_context.dart' if (dart.library.js_interop) 'entry_audio_context_web.dart';
 
 /// An injectable playback handle keeps native audio failures out of the ledger.
 class EntrySound {
@@ -19,6 +20,8 @@ class EntryAudio {
   final EntrySoundLoader? loader;
   final Future<void> Function()? fallback;
   final Duration openLoadTimeout;
+  final _browser=BrowserAudio();
+  bool _warmed=false;
   EntryAudio({this.loader,this.fallback,this.openLoadTimeout=const Duration(milliseconds:900)});
   final AudioContext _context=AudioContext(
     android:AudioContextAndroid(
@@ -31,6 +34,8 @@ class EntryAudio {
   Future<EntrySound?> _load(EntryCue cue)async{
     try{
       if(loader!=null)return await loader!(cue);
+      final browserPlay=_browser.load(cue);
+      if(browserPlay!=null)return EntrySound(browserPlay.$1,browserPlay.$2);
       final pool=await AudioPool.create(source:AssetSource('sounds/${cue.name}.wav'),
         audioContext:_context,minPlayers:1,maxPlayers:2);
       return EntrySound(()async{await pool.start(volume:1.0);},pool.dispose);
@@ -41,12 +46,16 @@ class EntryAudio {
 
   /// Prioritize the open sound; other preloads must not compete with it.
   void prepare(){
-    unawaited(_prepare());
+    unawaited(_get(EntryCue.open));
   }
-  Future<void> _prepare()async{
-    try{await _get(EntryCue.open).timeout(openLoadTimeout);}catch(_){}
+  Future<void> _warmAfterOpen()async{
+    if(_warmed)return;
+    _warmed=true;
     for(final cue in EntryCue.values){
-      if(cue!=EntryCue.open)_get(cue);
+      if(cue==EntryCue.open)continue;
+      final pending=_get(cue);
+      try{if(await pending.timeout(openLoadTimeout)==null)_invalidate(cue,pending);}
+      on TimeoutException{_invalidate(cue,pending);}
     }
   }
 
@@ -67,7 +76,12 @@ class EntryAudio {
     }catch(_){}
   }
 
+  void unlock(){
+    try{if(loader==null)_browser.unlock();}catch(_){/* audio is optional */}
+  }
+
   Future<void> play(EntryCue cue)async{
+    unlock();
     final now=DateTime.now(),last=_last[cue];
     // Never throttle a newly opened editor; throttle only repeat keypad/etc.
     if(cue!=EntryCue.open&&last!=null&&now.difference(last).inMilliseconds<30)return;
@@ -81,12 +95,11 @@ class EntryAudio {
       try{
         // Opening an editor must not be silently discarded after 450 ms.
         // Bound initialization instead; recover or use the device's own click.
-        final sound=await pending.timeout(opening?openLoadTimeout:const Duration(milliseconds:450));
+        final sound=await pending.timeout(openLoadTimeout);
         if(!current())return;
-        if(!opening&&DateTime.now().difference(now)>=const Duration(milliseconds:450))return;
         if(sound==null){_invalidate(cue,pending);continue;}
-        if(opening){await sound.play().timeout(openLoadTimeout);}
-        else{await sound.play();}
+        await sound.play().timeout(openLoadTimeout);
+        if(opening)unawaited(_warmAfterOpen());
         return;
       }on TimeoutException{
         _invalidate(cue,pending);

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -55,4 +58,94 @@ class CloudBackup {
     if(bytes.length==0||(contentLength!=null&&bytes.length!=contentLength))throw StateError('备份不完整');
     return bytes.takeBytes();
   }
+}
+
+class BackupRecord {
+  const BackupRecord(this.id,this.etag,this.modifiedAt);
+  final String id,etag;
+  final DateTime modifiedAt;
+
+  factory BackupRecord.fromJson(Map<String,dynamic> value)=>BackupRecord(
+    value['id'] as String,value['etag'] as String,DateTime.parse(value['modifiedAt'] as String),
+  );
+}
+
+abstract interface class CloudArchive {
+  Future<List<BackupRecord>> list();
+  Future<void> save(Uint8List bytes,{BackupRecord? existing});
+  Future<Uint8List> restore(BackupRecord record);
+}
+
+class WorkerCloudArchive implements CloudArchive {
+  const WorkerCloudArchive();
+
+  static String _operationId(){
+    final random=Random.secure();
+    return List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
+  }
+
+  Future<T> _withConnection<T>(Future<T> Function(http.Client,Uri,String) run)async{
+    final (url,token)=await CloudBackup.config();
+    if(url.isEmpty||token.isEmpty)throw StateError('请先配置云端备份');
+    final client=http.Client();
+    try{return await run(client,Uri.parse('$url/backups'),token);}
+    finally{client.close();}
+  }
+
+  Future<http.StreamedResponse> _send(http.Client client,String method,Uri uri,String token,
+      {Map<String,String> headers=const {},Uint8List? bytes}){
+    final request=http.Request(method,uri)..followRedirects=false
+      ..headers.addAll({'Authorization':'Bearer $token',...headers});
+    if(bytes!=null)request.bodyBytes=bytes;
+    return client.send(request).timeout(const Duration(seconds:45));
+  }
+
+  @override
+  Future<List<BackupRecord>> list()=>_withConnection((client,uri,token)async{
+    final result=<BackupRecord>[];
+    final cursors=<String>{};
+    String? cursor;
+    do{
+      final page=await _send(client,'GET',cursor==null?uri:uri.replace(queryParameters:{'cursor':cursor}),token);
+      if(page.statusCode==404)throw StateError('当前 Worker 不支持备份列表，请升级 Worker');
+      if(page.statusCode!=200)throw StateError('读取备份列表失败（HTTP ${page.statusCode}）');
+      final bytes=await CloudBackup.readBackupBytes(page.stream,contentLength:page.contentLength);
+      final body=jsonDecode(utf8.decode(bytes)) as Map<String,dynamic>;
+      result.addAll((body['items'] as List).map((item)=>BackupRecord.fromJson(item as Map<String,dynamic>)));
+      cursor=body['cursor'] as String?;
+      if(cursor!=null&&!cursors.add(cursor))throw const FormatException('备份列表分页无效');
+    }while(cursor!=null);
+    return result..sort((a,b)=>b.modifiedAt.compareTo(a.modifiedAt));
+  });
+
+  @override
+  Future<void> save(Uint8List bytes,{BackupRecord? existing})=>_withConnection((client,uri,token)async{
+    if(bytes.isEmpty||bytes.length>CloudBackup._maxSize)throw StateError('备份文件为空或超过20 MB');
+    final operation=_operationId();
+    final id=existing?.id??'b-$operation';
+    final item=uri.replace(pathSegments:[...uri.pathSegments,id]);
+    final headers={
+      'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'X-Backup-Operation':operation,
+      if(existing==null)'If-None-Match':'*' else 'If-Match':existing.etag,
+    };
+    for(var attempt=0;;attempt++){
+      try{
+        final response=await _send(client,'PUT',item,token,headers:headers,bytes:bytes);
+        await response.stream.drain<void>().timeout(const Duration(seconds:45));
+        if(response.statusCode==412)throw StateError('备份已变更，请重新打开列表并选择');
+        if(response.statusCode!=(existing==null?201:200))throw StateError('保存备份失败（HTTP ${response.statusCode}）');
+        return;
+      }on TimeoutException{if(attempt!=0)rethrow;}
+      on http.ClientException{if(attempt!=0)rethrow;}
+    }
+  });
+
+  @override
+  Future<Uint8List> restore(BackupRecord record)=>_withConnection((client,uri,token)async{
+    final response=await _send(client,'GET',uri.replace(pathSegments:[...uri.pathSegments,record.id]),token);
+    if(response.statusCode!=200)throw StateError('下载失败（HTTP ${response.statusCode}）');
+    if(response.headers['etag']!=record.etag)throw StateError('备份已变更，请重新打开列表并选择');
+    return CloudBackup.readBackupBytes(response.stream,contentLength:response.contentLength);
+  });
 }

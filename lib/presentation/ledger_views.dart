@@ -158,8 +158,8 @@ class OtherPane extends StatefulWidget{
   final Future<void> Function(LedgerBudget) onSave,onDelete;
   final Future<void> Function(AnnualBudget) onSaveAnnual,onDeleteAnnual;
   final AssetTotals assetTotals;
-  final VoidCallback? onAssets;
-  const OtherPane(this.data,{super.key,required this.onSave,required this.onDelete,required this.onSaveAnnual,required this.onDeleteAnnual,required this.assetTotals,required this.onAssets});
+  final VoidCallback? onAssets,onMarket;
+  const OtherPane(this.data,{super.key,required this.onSave,required this.onDelete,required this.onSaveAnnual,required this.onDeleteAnnual,required this.assetTotals,required this.onAssets,this.onMarket});
   @override State<OtherPane> createState()=>_OtherPaneState();
 }
 class _OtherPaneState extends State<OtherPane>{
@@ -221,7 +221,7 @@ class _OtherPaneState extends State<OtherPane>{
           TextButton.icon(onPressed:()=>edit(),icon:const Icon(Icons.add),label:const Text('添加分类预算')),
         ]))),
       const SizedBox(height:12),
-      AssetSummaryCard(widget.assetTotals,onEdit:widget.onAssets),
+      AssetSummaryCard(widget.assetTotals,onEdit:widget.onAssets,holdings:widget.data.holdings??[],onMarket:widget.onMarket),
     ]);
   }
 }

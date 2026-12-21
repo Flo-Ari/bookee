@@ -1,9 +1,9 @@
 part of 'ledger_app.dart';
 
 // Cool translucent glass: frosted surfaces with enough density to protect text.
-Color glassBase(Brightness brightness)=>brightness==Brightness.dark?const Color(0xFF18263A):const Color(0xFFE9F5FF);
-ThemeData bookeeTheme(Brightness brightness) {
+ThemeData bookeeTheme(Brightness brightness, {Color? background}) {
   final dark=brightness==Brightness.dark;
+  final appBackground=background??(dark?Colors.black:Colors.white);
   final scheme=ColorScheme.fromSeed(seedColor:const Color(0xFF579AD0),brightness:brightness).copyWith(
     primary:dark?const Color(0xFF9CD6FF):const Color(0xFF2866A4),
     onPrimary:dark?const Color(0xFF13273C):Colors.white,
@@ -16,7 +16,7 @@ ThemeData bookeeTheme(Brightness brightness) {
     tertiary:dark?const Color(0xFFBAE3DE):const Color(0xFF347A76),
     tertiaryContainer:dark?const Color(0xFF335C65):const Color(0xFFD7F3EE),
     onTertiaryContainer:dark?Colors.white:Colors.black,
-    surface:dark?Colors.black:Colors.white,
+    surface:appBackground,
     surfaceTint:Colors.transparent,
     surfaceContainerLowest:dark?const Color(0xFF13273C):const Color(0xFFF5FAFF),
     surfaceContainerLow:dark?const Color(0xFF263B54):const Color(0xFFEDF6FD),
@@ -31,7 +31,7 @@ ThemeData bookeeTheme(Brightness brightness) {
   final edge=BorderSide(color:Colors.white.withValues(alpha:dark ? .55: .92),width:1);
   final rounded=RoundedRectangleBorder(borderRadius:BorderRadius.circular(24),side:edge);
   final glass=glassOverlayColor(dark);
-  return ThemeData(useMaterial3:true,colorScheme:scheme,scaffoldBackgroundColor:glassBase(brightness),
+  return ThemeData(useMaterial3:true,colorScheme:scheme,scaffoldBackgroundColor:appBackground,
     dividerColor:scheme.outlineVariant.withValues(alpha:.38),
     navigationBarTheme:NavigationBarThemeData(backgroundColor:Colors.transparent,indicatorColor:scheme.primaryContainer.withValues(alpha:.66),elevation:0,height:64),
     appBarTheme:AppBarTheme(backgroundColor:Colors.transparent,foregroundColor:scheme.onSurface,elevation:0,scrolledUnderElevation:0,centerTitle:true),
@@ -116,29 +116,11 @@ Future<T?> showGlassSheet<T>({required BuildContext context,required WidgetBuild
 class GlassBackdrop extends StatelessWidget {
   final Widget child;
   const GlassBackdrop({super.key,required this.child});
-  @override Widget build(BuildContext context)=>Stack(fit:StackFit.expand,children:[
-    Positioned.fill(child:IgnorePointer(child:RepaintBoundary(child:CustomPaint(
-      painter:_WaterLightPainter(Theme.of(context).brightness==Brightness.dark))))),
-    child,
-  ]);
-}
-
-class _WaterLightPainter extends CustomPainter {
-  final bool dark;
-  const _WaterLightPainter(this.dark);
-  @override void paint(Canvas canvas,Size size) {
-    final rect=Offset.zero&size;
-    final colors=dark?const [Color(0xFF365773),Color(0xFF16243A),Color(0xFF263D5D)]:
-      const [Color(0xFFF8FCFF),Color(0xFFD9F0FF),Color(0xFFEAF7F6)];
-    canvas.drawRect(rect,Paint()..shader=LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
-      colors:colors,stops:const [0,.55,1]).createShader(rect));
-    // Very soft neutral highlights; no opaque white wedges between widgets.
-    final halo=Rect.fromCircle(center:Offset(size.width*.18,size.height*.22),radius:size.height*.58);
-    canvas.drawRect(rect,Paint()..shader=RadialGradient(colors:[
-      Colors.white.withValues(alpha:dark ? .09:.30),Colors.white.withValues(alpha:0),
-    ]).createShader(halo));
-  }
-  @override bool shouldRepaint(covariant _WaterLightPainter oldDelegate)=>oldDelegate.dark!=dark;
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Theme.of(context).scaffoldBackgroundColor,
+    child: child,
+  );
 }
 
 /// Hides aggregate amounts without touching storage or the original transactions.
