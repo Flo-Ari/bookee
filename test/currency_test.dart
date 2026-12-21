@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:bookee/application/book_store.dart';
+import 'package:bookee/application/ledger_service.dart';
 import 'package:bookee/domain/models.dart';
 import 'package:bookee/domain/category_rules.dart';
 import 'package:bookee/infrastructure/database_preview.dart';
@@ -54,56 +55,41 @@ void main(){
     expect((await store.snapshot()).baseCurrency,'HKD');
     await store.select('default');expect((await store.snapshot()).baseCurrency,'USD');
   });
-  testWidgets('conversion dialog applies the fetched quote only on confirmation',(tester)async{
-    int? applied;
-    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(body:TextButton(
-      onPressed:()async{applied=await showDialog<int>(context:context,builder:(_)=>CurrencyConversionDialog(target:'CNY',cents:10000,
-        fetchQuote:(from,to)async=>ExchangeQuote.fromUsd(quoteData,from,to,DateTime(2026,12,21))));},
-      child:const Text('open'))))));
-    await tester.tap(find.text('open'));await tester.pumpAndSettle();
-    expect(tester.widget<FilledButton>(find.byKey(const ValueKey('apply-conversion'))).onPressed,isNull);
-    await tester.tap(find.text('获取最新汇率'));await tester.pumpAndSettle();
-    expect(find.text('¥720.00'),findsOneWidget);
-    expect(applied,isNull);
-    await tester.tap(find.text('应用金额'));await tester.pumpAndSettle();
-    expect(applied,72000);
-  });
   for(final brightness in Brightness.values){
-    testWidgets('source currency picker is actionable and clears stale quote in ${brightness.name}',(tester)async{
+    testWidgets('inline currency keypad selects before amount, updates live and saves base units in ${brightness.name}',(tester)async{
       await tester.binding.setSurfaceSize(const Size(360,640));
       addTearDown(()=>tester.binding.setSurfaceSize(null));
-      int? applied;
-      final requested=<String>[];
+      final store=LedgerDatabase(seedTransactions:false);await store.open();
+      final snapshot=await store.snapshot();
+      LedgerEntry? saved;
+      final requests=<String>[];
       await tester.pumpWidget(MaterialApp(theme:bookeeTheme(brightness),home:Builder(builder:(context)=>Scaffold(body:TextButton(
-        onPressed:()async{applied=await showGlassDialog<int>(context:context,builder:(_)=>CurrencyConversionDialog(target:'CNY',cents:10000,
-          fetchQuote:(from,to)async{requested.add(from);return ExchangeQuote.fromUsd(quoteData,from,to,DateTime(2026,12,21));}));},
+        onPressed:()async{saved=await Navigator.of(context).push<LedgerEntry>(MaterialPageRoute(builder:(_)=>Editor(snapshot,LedgerService(store),
+          fetchQuote:(from,to)async{requests.add(from);return ExchangeQuote.fromUsd(quoteData,from,to,DateTime(2026,12,21));})));},
         child:const Text('open'))))));
       await tester.tap(find.text('open'));await tester.pumpAndSettle();
-      await tester.tap(find.text('获取最新汇率'));await tester.pumpAndSettle();
-      expect(requested,['USD']);
-      await tester.tap(find.byKey(const ValueKey('choose-source-currency')));await tester.pumpAndSettle();
-      expect(find.text('选择原币种'),findsOneWidget);
-      expect(find.byKey(const ValueKey('currency-option-CNY')),findsNothing);
-      final list=find.byKey(const ValueKey('currency-picker-list'));
-      final distant=find.byKey(const ValueKey('currency-option-AED'));
-      for(var i=0;i<12&&distant.hitTestable().evaluate().isEmpty;i++){
-        await tester.drag(list,const Offset(0,-180));await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
+      final convert=find.byKey(const ValueKey('amount-key-convert'));
+      await tester.tap(convert);await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog),findsNothing);
+      expect(requests,isEmpty);
+      final source=find.byKey(const ValueKey('currency-option-USDT'));
+      await tester.ensureVisible(source);await tester.pumpAndSettle();
+      await tester.tap(source);await tester.pumpAndSettle();
+      expect(requests,['USDT']);
+      expect(find.byKey(const ValueKey('foreign-amount-display')),findsOneWidget);
+      for(final key in ['1','0','0']){
+        await tester.tap(find.byKey(ValueKey('amount-key-$key')));await tester.pump();
       }
-      expect(distant.hitTestable(),findsOneWidget);
-      await tester.tap(distant.hitTestable());await tester.pumpAndSettle();
-      expect(find.text('AED · 阿联酋迪拉姆'),findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('choose-source-currency')));await tester.pumpAndSettle();
-      final option=find.byKey(const ValueKey('currency-option-USDT')).hitTestable();
-      expect(option,findsOneWidget);
-      await tester.tap(option);await tester.pumpAndSettle();
-      expect(find.text('USDT · 泰达币'),findsOneWidget);
-      expect(find.text('¥720.00'),findsNothing);
-      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('apply-conversion'))).onPressed,isNull);
-      await tester.tap(find.text('获取最新汇率'));await tester.pumpAndSettle();
-      expect(requested,['USD','USDT']);
       expect(find.text('¥734.69'),findsOneWidget);
-      await tester.tap(find.text('应用金额'));await tester.pumpAndSettle();
-      expect(applied,73469);expect(tester.takeException(),isNull);
+      await tester.tap(find.byKey(const ValueKey('choose-source-currency')));await tester.pumpAndSettle();
+      final yen=find.byKey(const ValueKey('currency-option-JPY'));
+      await tester.ensureVisible(yen);await tester.pumpAndSettle();
+      await tester.tap(yen.hitTestable());await tester.pumpAndSettle();
+      expect(requests,['USDT','JPY']);
+      expect(find.text('¥4.80'),findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('amount-key-done')));await tester.pumpAndSettle();
+      expect(saved?.cents,480);expect(tester.takeException(),isNull);
     });
     testWidgets('regular glass menu is readable and selectable in ${brightness.name}',(tester)async{
       await tester.binding.setSurfaceSize(const Size(360,640));

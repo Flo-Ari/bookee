@@ -148,12 +148,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if(data==null||busy)return;
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     if(initial==null)entryCue(EntryCue.open);
-    final result=await Navigator.of(context).push<LedgerEntry>(MaterialPageRoute(
-      fullscreenDialog:true,builder:(c)=>Editor(data!,LedgerService(widget.db),initial:initial,initialDate:date,feedback:entryCue)));
-    await _load();
-    if(result!=null) await action(()async{await widget.db.save(result);entryCue(EntryCue.complete);
-      if(initial==null&&mounted&&!MediaQuery.of(context).disableAnimations)setState((){celebration++;celebrating=true;});
-      await _load();});
+    final route=MaterialPageRoute<LedgerEntry>(fullscreenDialog:true,
+      builder:(c)=>Editor(data!,LedgerService(widget.db),initial:initial,initialDate:date,feedback:entryCue));
+    final result=await Navigator.of(context).push<LedgerEntry>(route);
+    // Wait until the editor is completely offscreen so its exit animation cannot cover the burst.
+    await route.completed;
+    if(!mounted)return;
+    if(result!=null) await action(()async{
+      await widget.db.save(result);entryCue(EntryCue.complete);
+      await _load();
+      if(initial==null&&mounted)setState((){celebration++;celebrating=true;});
+    });else await _load();
   }
   Future<void> delete(LedgerEntry e) async {
     await action(()async{await widget.db.remove(e.id);await _load();notice('已删除');});
@@ -392,7 +397,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           NavigationDestination(icon:Icon(Icons.settings_outlined),selectedIcon:Icon(Icons.settings),label:'设置'),
         ])),
       ),
-      if(celebrating)Positioned.fill(child:Celebration(key:ValueKey('celebration-$celebration'),onEnd:(){
+      if(celebrating)Positioned.fill(child:Celebration(key:ValueKey('celebration-$celebration'),reducedMotion:MediaQuery.of(context).disableAnimations,onEnd:(){
         if(mounted)setState(()=>celebrating=false);
       })),
     ])));

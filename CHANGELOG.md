@@ -133,3 +133,9 @@
 - Regular frosted-glass navigation, panels and overlays; white labels and high-contrast edges on charcoal floating menus, adaptive text on page surfaces.
 - Restored the exact approved v0.1.17 launcher artwork and invalidated launcher resource cache with new Android resource names.
 - No ledger schema or data changes.
+
+## v0.1.21
+- Inline currency keypad: choose foreign currency before entering an amount; same screen constantly displays the converted base amount using one fetched quote per currency; refresh manually and save only valid converted amounts.
+- Brighter blue/ice frosted theme and recolored original icon, preserving the exact original silhouette and app identity.
+- Stronger confetti burst after the editor has fully exited and a successful database save; visible static celebration in reduced-motion mode.
+- No changes to persisted ledger fields or backup schema.

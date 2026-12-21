@@ -5,9 +5,9 @@ from PIL import Image, ImageOps
 
 ROOT=Path(__file__).resolve().parents[1]
 MASTER=ROOT/"branding/bookee-icon.png"
-BACKGROUND="#297D70"
-ICON_NAME="ic_launcher_glass20"
-FOREGROUND="bookee_icon_foreground_glass20"
+BACKGROUND="#215587"
+ICON_NAME="ic_launcher_glass21"
+FOREGROUND="bookee_icon_foreground_glass21"
 
 def render(path,size,adaptive=False):
     with Image.open(MASTER) as source:
@@ -33,12 +33,12 @@ def apply_android(res):
     render(res/f"drawable-nodpi/{FOREGROUND}.png",432,adaptive=True)
     colors=res/"values/bookee_icon_colors.xml"
     colors.parent.mkdir(parents=True,exist_ok=True)
-    colors.write_text(f'<resources><color name="bookee_icon_background_glass20">{BACKGROUND}</color></resources>\n')
+    colors.write_text(f'<resources><color name="bookee_icon_background_glass21">{BACKGROUND}</color></resources>\n')
     folder=res/"mipmap-anydpi-v26"
     folder.mkdir(parents=True,exist_ok=True)
     xml=('<?xml version="1.0" encoding="utf-8"?>\n'
          '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
-         '  <background android:drawable="@color/bookee_icon_background_glass20"/>\n'
+         '  <background android:drawable="@color/bookee_icon_background_glass21"/>\n'
          f'  <foreground android:drawable="@drawable/{FOREGROUND}"/>\n'
          '</adaptive-icon>\n')
     for name in (ICON_NAME,ICON_NAME+"_round"):

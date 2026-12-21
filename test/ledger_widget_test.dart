@@ -116,8 +116,8 @@ void main() {
     expect(app.theme!.colorScheme.surface,Colors.white);
     expect(app.darkTheme!.colorScheme.surface,Colors.black);
     expect(app.title,'小书记账');
-    expect(app.theme!.colorScheme.primary,const Color(0xFF303030));
-    expect(app.darkTheme!.colorScheme.primary,const Color(0xFFE9E9E9));
+    expect(app.theme!.colorScheme.primary,const Color(0xFF2866A4));
+    expect(app.darkTheme!.colorScheme.primary,const Color(0xFF9CD6FF));
     expect(find.byType(GlassBackdrop),findsOneWidget);
     expect(find.ancestor(of:find.byType(NavigationBar),matching:find.byType(GlassPanel)),findsOneWidget);
     expect(find.byKey(const ValueKey('records-summary')),findsOneWidget);

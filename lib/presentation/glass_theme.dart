@@ -1,32 +1,32 @@
 part of 'ledger_app.dart';
 
-// Neutral regular glass: frosted surfaces with enough density to protect text.
-Color glassBase(Brightness brightness)=>brightness==Brightness.dark?const Color(0xFF303135):const Color(0xFFE4E6E9);
+// Cool translucent glass: frosted surfaces with enough density to protect text.
+Color glassBase(Brightness brightness)=>brightness==Brightness.dark?const Color(0xFF18263A):const Color(0xFFE9F5FF);
 ThemeData bookeeTheme(Brightness brightness) {
   final dark=brightness==Brightness.dark;
-  final scheme=ColorScheme.fromSeed(seedColor:const Color(0xFF767676),brightness:brightness).copyWith(
-    primary:dark?const Color(0xFFE9E9E9):const Color(0xFF303030),
-    onPrimary:dark?const Color(0xFF202020):Colors.white,
-    primaryContainer:dark?const Color(0xFF535353):const Color(0xFFC7C7C7),
-    onPrimaryContainer:dark?Colors.white:const Color(0xFF202020),
-    secondary:dark?const Color(0xFFD2D2D2):const Color(0xFF505050),
+  final scheme=ColorScheme.fromSeed(seedColor:const Color(0xFF579AD0),brightness:brightness).copyWith(
+    primary:dark?const Color(0xFF9CD6FF):const Color(0xFF2866A4),
+    onPrimary:dark?const Color(0xFF13273C):Colors.white,
+    primaryContainer:dark?const Color(0xFF365C80):const Color(0xFFDAEDFF),
+    onPrimaryContainer:dark?Colors.white:const Color(0xFF13273C),
+    secondary:dark?const Color(0xFFC1E0F4):const Color(0xFF38647D),
     onSecondary:dark?Colors.black:Colors.white,
-    secondaryContainer:dark?const Color(0xFF414141):const Color(0xFFD4D4D4),
+    secondaryContainer:dark?const Color(0xFF2D465F):const Color(0xFFD9EAF6),
     onSecondaryContainer:dark?Colors.white:Colors.black,
-    tertiary:dark?const Color(0xFFCCCCCC):const Color(0xFF555555),
-    tertiaryContainer:dark?const Color(0xFF464646):const Color(0xFFD8D8D8),
+    tertiary:dark?const Color(0xFFBAE3DE):const Color(0xFF347A76),
+    tertiaryContainer:dark?const Color(0xFF335C65):const Color(0xFFD7F3EE),
     onTertiaryContainer:dark?Colors.white:Colors.black,
     surface:dark?Colors.black:Colors.white,
     surfaceTint:Colors.transparent,
-    surfaceContainerLowest:dark?const Color(0xFF202020):const Color(0xFFECECEC),
-    surfaceContainerLow:dark?const Color(0xFF333333):const Color(0xFFE4E4E4),
-    surfaceContainer:dark?const Color(0xFF3B3B3B):const Color(0xFFDCDCDC),
-    surfaceContainerHigh:dark?const Color(0xFF454545):const Color(0xFFD0D0D0),
-    surfaceContainerHighest:dark?const Color(0xFF515151):const Color(0xFFC5C5C5),
-    onSurface:dark?const Color(0xFFF7F7F7):const Color(0xFF171717),
-    onSurfaceVariant:dark?const Color(0xFFCECECE):const Color(0xFF414141),
-    outline:dark?const Color(0xFF929292):const Color(0xFF797979),
-    outlineVariant:dark?const Color(0xFF5C5C5C):const Color(0xFFB9B9B9),
+    surfaceContainerLowest:dark?const Color(0xFF13273C):const Color(0xFFF5FAFF),
+    surfaceContainerLow:dark?const Color(0xFF263B54):const Color(0xFFEDF6FD),
+    surfaceContainer:dark?const Color(0xFF31465F):const Color(0xFFF0F6FB),
+    surfaceContainerHigh:dark?const Color(0xFF405770):const Color(0xFFE1EDF8),
+    surfaceContainerHighest:dark?const Color(0xFF4D6581):const Color(0xFFD4E7F6),
+    onSurface:dark?const Color(0xFFF4FAFF):const Color(0xFF18324B),
+    onSurfaceVariant:dark?const Color(0xFFD0E3F1):const Color(0xFF2D465F),
+    outline:dark?const Color(0xFF839BB2):const Color(0xFF6285A2),
+    outlineVariant:dark?const Color(0xFF59728B):const Color(0xFFB7D2E7),
   );
   final edge=BorderSide(color:Colors.white.withValues(alpha:dark ? .55: .92),width:1);
   final rounded=RoundedRectangleBorder(borderRadius:BorderRadius.circular(24),side:edge);
@@ -59,8 +59,8 @@ ThemeData bookeeTheme(Brightness brightness) {
 }
 
 // Always give floating surfaces a real tint, even on the web or without blur.
-Color glassOverlayColor(bool dark)=>dark?const Color(0xF03B3D41):const Color(0xF5F3F4F6);
-Color glassTileColorFor(bool dark)=>dark?const Color(0xB85C5D61):const Color(0xE6FFFFFF);
+Color glassOverlayColor(bool dark)=>dark?const Color(0xE62D4865):const Color(0xF5F1F9FF);
+Color glassTileColorFor(bool dark)=>dark?const Color(0xB84C6983):const Color(0xE6FFFFFF);
 Color glassTileColor(BuildContext context,{bool selected=false}) {
   final scheme=Theme.of(context).colorScheme;
   return selected?scheme.primaryContainer.withValues(alpha:.80):glassTileColorFor(scheme.brightness==Brightness.dark);
@@ -70,10 +70,10 @@ BoxDecoration glassDecoration(BuildContext context,{double radius=24,bool select
   final scheme=Theme.of(context).colorScheme;
   final dark=scheme.brightness==Brightness.dark;
   final colors=selected
-    ? (dark?const [Color(0xE8898B90),Color(0xE85C5E63)]:const [Color(0xFFEEEEF0),Color(0xE6CDD0D4)])
+    ? (dark?const [Color(0xE868A4C9),Color(0xE83B6085)]:const [Color(0xFFF3FAFF),Color(0xE6D7EAFA)])
     : elevated
-      ? (dark?const [Color(0xF0585A60),Color(0xF03B3D41)]:const [Color(0xF8FFFFFF),Color(0xF2E9EBED)])
-      : (dark?const [Color(0xB8626469),Color(0xB344464B)]:const [Color(0xDFFFFFFF),Color(0xBBDDE0E4)]);
+      ? (dark?const [Color(0xEB456789),Color(0xE62D4865)]:const [Color(0xF8FFFFFF),Color(0xF2E5F4FF)])
+      : (dark?const [Color(0xB8496685),Color(0xB32D445F)]:const [Color(0xDFFFFFFF),Color(0xBBD9ECF9)]);
   return BoxDecoration(
     borderRadius:BorderRadius.circular(radius),
     gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:colors),
@@ -95,7 +95,7 @@ class GlassPanel extends StatelessWidget {
   }
 }
 
-// A modal uses the charcoal regular material and white labels in both app themes.
+// A modal uses the blue graphite regular material and white labels in both app themes.
 // BackdropFilter blurs the underlying screen; the tinted surface is independently legible.
 Future<T?> showGlassDialog<T>({required BuildContext context,required WidgetBuilder builder}) =>
   showDialog<T>(context:context,barrierColor:const Color(0x66000000),
@@ -128,8 +128,8 @@ class _WaterLightPainter extends CustomPainter {
   const _WaterLightPainter(this.dark);
   @override void paint(Canvas canvas,Size size) {
     final rect=Offset.zero&size;
-    final colors=dark?const [Color(0xFF55575C),Color(0xFF27292D),Color(0xFF424449)]:
-      const [Color(0xFFF4F5F6),Color(0xFFD7DADF),Color(0xFFE9EBED)];
+    final colors=dark?const [Color(0xFF365773),Color(0xFF16243A),Color(0xFF263D5D)]:
+      const [Color(0xFFF8FCFF),Color(0xFFD9F0FF),Color(0xFFEAF7F6)];
     canvas.drawRect(rect,Paint()..shader=LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
       colors:colors,stops:const [0,.55,1]).createShader(rect));
     // Very soft neutral highlights; no opaque white wedges between widgets.

@@ -6,7 +6,8 @@ class Editor extends StatefulWidget {
   final LedgerEntry? initial;
   final DateTime? initialDate;
   final EntryFeedback feedback;
-  const Editor(this.data,this.service,{super.key,this.initial,this.initialDate,this.feedback=silentEntryFeedback});
+  final QuoteFetcher fetchQuote;
+  const Editor(this.data,this.service,{super.key,this.initial,this.initialDate,this.feedback=silentEntryFeedback,this.fetchQuote=ExchangeRates.fetch});
   @override State<Editor> createState()=>_EditorState();
 }
 
@@ -18,6 +19,17 @@ class _EditorState extends State<Editor>{
   late bool explicitDate;
   late AmountDraft amount;
   bool replaceInitialAmount=false;
+  bool foreignMode=false,choosingSource=false,quoteLoading=false;
+  String? foreignSource,quoteError;
+  ExchangeQuote? foreignQuote;
+  AmountDraft? ordinaryAmount;
+  bool ordinaryReplace=false;
+  int quoteGeneration=0;
+  int? get convertedCents {
+    final cents=amount.validCents,q=foreignQuote;
+    if(cents==null||q==null||q.from!=foreignSource||q.to!=data.baseCurrency)return null;
+    try{return q.convert(cents);}catch(_){return null;}
+  }
   late TextEditingController note;
   List<String> tags=[];
   bool editing=false,changing=false;
@@ -155,9 +167,9 @@ class _EditorState extends State<Editor>{
 
   void save(){
     if(category==null||changing)return;
-    final cents=amount.validCents;
+    final cents=foreignMode?convertedCents:amount.validCents;
     if(cents==null){
-      setState(()=>error='请输入有效的正金额（最多两位小数）');
+      setState(()=>error=foreignMode?'请选择原币种、获取汇率并输入有效金额':'请输入有效的正金额（最多两位小数）');
       return;
     }
     FocusScope.of(context).unfocus();
@@ -231,25 +243,104 @@ class _EditorState extends State<Editor>{
     }));
   }
 
-  Future<void> convertAmount()async{
-    final cents=amount.validCents;
-    if(cents==null){setState(()=>error='先输入需要换算的外币金额');return;}
+  void convertAmount(){
     FocusScope.of(context).unfocus();
-    final result=await showGlassDialog<int>(context:context,builder:(_)=>CurrencyConversionDialog(target:data.baseCurrency,cents:cents));
-    if(result!=null&&mounted)setState((){amount=AmountDraft(money(result));replaceInitialAmount=false;error=null;});
+    setState((){
+      ordinaryAmount=amount;ordinaryReplace=replaceInitialAmount;
+      foreignMode=true;choosingSource=true;foreignSource=null;
+      foreignQuote=null;quoteError=null;error=null;
+      amount=const AmountDraft();replaceInitialAmount=false;
+    });
+  }
+  void exitConversion(){
+    quoteGeneration++;
+    setState((){
+      foreignMode=false;choosingSource=false;quoteLoading=false;foreignQuote=null;
+      foreignSource=null;quoteError=null;error=null;
+      amount=ordinaryAmount??const AmountDraft();replaceInitialAmount=ordinaryReplace;
+    });
+  }
+  Future<void> selectSource(String code)async{
+    setState(()=>choosingSource=false);
+    if(foreignSource==code&&foreignQuote!=null)return;
+    setState((){foreignSource=code;foreignQuote=null;quoteError=null;error=null;});
+    await refreshQuote();
+  }
+  Future<void> refreshQuote()async{
+    final source=foreignSource;
+    if(source==null)return;
+    final token=++quoteGeneration;
+    setState((){quoteLoading=true;quoteError=null;foreignQuote=null;error=null;});
+    try{
+      final q=await widget.fetchQuote(source,data.baseCurrency);
+      if(q.from!=source||q.to!=data.baseCurrency)throw const FormatException('报价币种不匹配');
+      if(mounted&&token==quoteGeneration&&foreignMode)setState(()=>foreignQuote=q);
+    }catch(e){
+      if(mounted&&token==quoteGeneration&&foreignMode)setState(()=>quoteError='汇率暂不可用，点击重试');
+    }finally{
+      if(mounted&&token==quoteGeneration&&foreignMode)setState(()=>quoteLoading=false);
+    }
+  }
+
+  Widget foreignBody(ColorScheme scheme,double keyHeight,bool keyboardOpen){
+    final q=foreignQuote,result=convertedCents;
+    final source=foreignSource;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:Row(children:[
+        TextButton.icon(onPressed:exitConversion,icon:const Icon(Icons.arrow_back,size:18),label:const Text('普通记账')),
+        const Spacer(),Text(category??'',style:TextStyle(color:scheme.onSurfaceVariant)),
+      ])),
+      Expanded(child:GlassPanel(radius:26,margin:const EdgeInsets.fromLTRB(12,4,12,6),padding:const EdgeInsets.all(12),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Row(children:[
+            Expanded(child:TextButton.icon(key:const ValueKey('choose-source-currency'),
+              onPressed:()=>setState(()=>choosingSource=!choosingSource),
+              icon:const Icon(Icons.currency_exchange,size:21),
+              label:Text(source==null?'选择原币种':currencyTitle(source),overflow:TextOverflow.ellipsis))),
+            IconButton(tooltip:'选择原币种',onPressed:()=>setState(()=>choosingSource=!choosingSource),icon:Icon(choosingSource?Icons.expand_less:Icons.expand_more)),
+          ]),
+          const Divider(height:1),
+          Expanded(child:choosingSource?ListView(key:const ValueKey('inline-currency-list'),children:[
+            for(final code in orderedCurrencies.where((c)=>c!=data.baseCurrency))ListTile(
+              key:ValueKey('currency-option-$code'),dense:true,
+              leading:CircleAvatar(backgroundColor:scheme.primaryContainer,child:Text(code.length<=3?code:code.substring(0,3),style:TextStyle(fontSize:10,color:scheme.onPrimaryContainer))),
+              title:Text(currencyTitle(code)),trailing:source==code?Icon(Icons.check,color:scheme.primary):null,
+              onTap:()=>selectSource(code)),
+          ]):Center(child:FittedBox(fit:BoxFit.scaleDown,child:Text(amount.expression.isEmpty?'0':amount.expression,
+            key:const ValueKey('foreign-amount-display'),style:TextStyle(fontSize:56,fontWeight:FontWeight.w600,color:scheme.onSurface))))),
+        ]))),
+      GlassPanel(radius:20,margin:const EdgeInsets.fromLTRB(12,0,12,4),padding:const EdgeInsets.fromLTRB(14,6,8,6),
+        child:Row(children:[
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('入账 · ${currencyTitle(data.baseCurrency)}',style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12)),
+            Text(result==null?'—':'${currencyPrefix(data.baseCurrency)}${money(result)}',key:const ValueKey('converted-amount'),style:const TextStyle(fontSize:26,fontWeight:FontWeight.w600)),
+            if(q!=null)Text('1 ${q.from} ≈ ${q.rateText} ${q.to} · ${q.fetchedAt.toLocal().toString().substring(11,16)}',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,color:scheme.onSurfaceVariant)),
+            if(quoteError!=null)Text(quoteError!,style:TextStyle(fontSize:11,color:scheme.error)),
+            if(error!=null)Text(error!,style:TextStyle(fontSize:11,color:scheme.error)),
+          ])),
+          if(quoteLoading)const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2))
+          else IconButton(key:const ValueKey('refresh-exchange-rate'),tooltip:'刷新汇率',onPressed:source==null?null:refreshQuote,icon:const Icon(Icons.refresh)),
+        ])),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:2),child:TextField(
+        key:const ValueKey('foreign-note'),controller:note,maxLines:1,maxLength:200,textInputAction:TextInputAction.done,
+        onTap:()=>widget.feedback(EntryCue.note),onChanged:(_)=>widget.feedback(EntryCue.note),
+        onSubmitted:(_)=>FocusScope.of(context).unfocus(),decoration:const InputDecoration(hintText:'备注（选填）',counterText:'',isDense:true,contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:8)))),
+      if(!keyboardOpen)Padding(padding:const EdgeInsets.fromLTRB(9,0,9,4),child:keypad(keyHeight,scheme))
+      else TextButton(onPressed:()=>FocusScope.of(context).unfocus(),child:const Text('返回数字键盘')),
+    ]);
   }
 
   Widget keypad(double keyHeight,ColorScheme scheme){
     const keys=[['7','8','9','+'],['4','5','6','-'],['1','2','3','clear'],['.','0','backspace','done']];
     return Column(key:const ValueKey('amount-keypad'),children:[
-      Align(alignment:Alignment.centerRight,child:SizedBox(height:32,child:TextButton.icon(key:const ValueKey('amount-key-convert'),
+      if(!foreignMode) Align(alignment:Alignment.centerRight,child:SizedBox(height:32,child:TextButton.icon(key:const ValueKey('amount-key-convert'),
         onPressed:changing?null:convertAmount,icon:const Icon(Icons.currency_exchange,size:17),label:Text('换算 · ${data.baseCurrency}')))),
       for(final row in keys) Row(children:[
         for(final key in row) Expanded(child:Padding(padding:const EdgeInsets.all(3),
           child:SizedBox(height:keyHeight,child:Material(
             color:key=='done'?scheme.primary:key=='+'||key=='-'||key=='clear'||key=='backspace'?scheme.secondaryContainer:glassTileColor(context),
             shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:BorderSide(color:key=='done'?scheme.primary:scheme.outlineVariant)),clipBehavior:Clip.antiAlias,
-            child:InkWell(key:ValueKey('amount-key-$key'),onTap:changing?null:()=>key=='done'?save():pressAmount(key),
+            child:InkWell(key:ValueKey('amount-key-$key'),onTap:changing||(foreignMode&&(choosingSource||foreignSource==null))?null:()=>key=='done'?save():pressAmount(key),
               child:Center(child:key=='backspace'?Icon(Icons.backspace_outlined,color:scheme.onSecondaryContainer,size:22):
                 Text(key=='done'?'完成':key=='clear'?'清空':key=='-'?'−':key,
                   style:TextStyle(fontSize:key=='done'||key=='clear'?15:22,fontWeight:FontWeight.w600,
@@ -306,7 +397,8 @@ class _EditorState extends State<Editor>{
       appBar:AppBar(title:Text(widget.initial==null?'记一笔':'编辑账单'),
         leading:IconButton(tooltip:'取消',onPressed:changing||dragActive?null:()=>Navigator.pop(context),icon:const Icon(Icons.close))),
       body:GlassBackdrop(child:SafeArea(child:LayoutBuilder(builder:(context,constraints){
-        final keyHeight=(constraints.maxHeight*.075).clamp(34.0,54.0).toDouble();
+        final keyHeight=(constraints.maxHeight*.075).clamp(30.0,54.0).toDouble();
+        if(foreignMode)return foreignBody(scheme,keyHeight,keyboardOpen);
         return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Padding(padding:const EdgeInsets.fromLTRB(14,2,14,5),child:Row(children:[
             Expanded(child:SegmentedButton<String>(segments:const [ButtonSegment(value:'expense',label:Text('支出')),
