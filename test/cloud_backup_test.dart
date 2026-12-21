@@ -1,10 +1,10 @@
-import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:bookee/infrastructure/database_preview.dart';
 import 'package:bookee/presentation/ledger_app.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:bookee/domain/cloud_selection.dart';
 import 'package:bookee/infrastructure/cloud.dart';
 import 'package:bookee/infrastructure/drive_backup.dart';
@@ -43,6 +43,7 @@ void main(){
     }finally{messenger.setMockMethodCallHandler(DriveBackup.channel,null);}
   });
   testWidgets('settings show both enabled cloud providers and persist independent switches',(tester)async{
+    FlutterSecureStorage.setMockInitialValues({});
     debugDefaultTargetPlatformOverride=TargetPlatform.android;
     final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(DriveBackup.channel,(call)async=>call.method=='cloudAppAvailable'?true:null);
@@ -54,14 +55,16 @@ void main(){
       await tester.tap(find.descendant(of:find.byType(NavigationBar),matching:find.text('备份')));await tester.pumpAndSettle();
       final one=find.byKey(const ValueKey('cloud-provider-oneDrive'));
       await tester.scrollUntilVisible(one,200,scrollable:find.descendant(of:find.byKey(const ValueKey('settings-list')),matching:find.byType(Scrollable)));
-      expect(tester.widget<SwitchListTile>(one).value,false);
-      await tester.tap(one);await tester.pumpAndSettle();
-      expect(CloudSelection.read(await db.preference(CloudSelection.key)).enabled,
-        {BackupProvider.googleDrive,BackupProvider.oneDrive});
       final google=find.byKey(const ValueKey('cloud-provider-googleDrive'));
       expect(tester.widget<SwitchListTile>(google).value,true);
+      expect(tester.widget<SwitchListTile>(one).value,false);
+      expect(tester.widget<SwitchListTile>(one).onChanged,isNotNull);
+      await tester.tap(find.descendant(of:one,matching:find.byType(Switch)));await tester.pumpAndSettle();
+      expect(CloudSelection.read(await db.preference(CloudSelection.key)).enabled,
+        {BackupProvider.googleDrive,BackupProvider.oneDrive});
+      expect(tester.widget<SwitchListTile>(google).value,true);
       expect(tester.widget<SwitchListTile>(one).value,true);
-      await tester.ensureVisible(google);await tester.tap(google);await tester.pumpAndSettle();
+      await tester.ensureVisible(google);await tester.tap(find.descendant(of:google,matching:find.byType(Switch)));await tester.pumpAndSettle();
       expect(CloudSelection.read(await db.preference(CloudSelection.key)).enabled,{BackupProvider.oneDrive});
     }finally{
       await tester.pumpWidget(const SizedBox.shrink());

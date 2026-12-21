@@ -180,26 +180,53 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   final cloudAvailable=<BackupProvider,bool>{};
   final cloudActivity=<BackupProvider,String>{};
   bool get androidCloud=>!kIsWeb&&defaultTargetPlatform==TargetPlatform.android;
+  int cloudLoadEpoch=0,cloudSelectionRevision=0;
   Future<void> loadCloudSettings()async{
     if(kIsWeb)return;
-    var configured=false;
-    try{final (url,token)=await CloudBackup.config();configured=url.isNotEmpty&&token.isNotEmpty;}catch(_){/* no secure store in preview */}
+    final epoch=++cloudLoadEpoch,revision=cloudSelectionRevision;
+    bool current()=>mounted&&epoch==cloudLoadEpoch;
+    String? raw,legacy;
     try{
-      final selection=CloudSelection.read(await widget.db.preference(CloudSelection.key),
-        legacy:await widget.db.preference('cloud'),configured:configured);
+      raw=await widget.db.preference(CloudSelection.key);
+      legacy=await widget.db.preference('cloud');
       final activity=<BackupProvider,String>{};
-      final available=<BackupProvider,bool>{};
       for(final p in BackupProvider.values){
         final last=await widget.db.preference('cloud_last_${p.name}');
         if(last!=null)activity[p]=last;
-        if(p.isDrive&&androidCloud){try{available[p]=await DriveBackup.available(p);}catch(_){available[p]=false;}}
       }
-      if(mounted)setState((){cloudSelection=selection;cloudConfigured=configured;cloudLoaded=true;
-        cloudActivity..clear()..addAll(activity);cloudAvailable..clear()..addAll(available);});
-    }catch(_){if(mounted)setState(()=>cloudLoaded=true);}
+      if(!current())return;
+      // Local switches must work even if secure storage or a cloud app stalls.
+      setState((){
+        if(revision==cloudSelectionRevision)cloudSelection=CloudSelection.read(raw,legacy:legacy,configured:cloudConfigured);
+        cloudLoaded=true;
+        cloudActivity..clear()..addAll(activity);
+      });
+    }catch(_){if(current())setState(()=>cloudLoaded=true);return;}
+    // Check each provider independently, without blocking selection.
+    Future<void> checkDrive(BackupProvider p)async{
+      var available=false;
+      try{available=await DriveBackup.available(p);}catch(_){/* unavailable */}
+      if(current())setState(()=>cloudAvailable[p]=available);
+    }
+    Future<void> checkCloudflare()async{
+      var configured=false;
+      try{
+        final (url,token)=await CloudBackup.config();
+        configured=url.isNotEmpty&&token.isNotEmpty;
+      }catch(_){/* unavailable */}
+      if(!current())return;
+      setState((){
+        if(revision==cloudSelectionRevision||!cloudConfigured)cloudConfigured=configured;
+        // Preserve a legacy configured Cloudflare destination, unless the user
+        // has explicitly changed the independent provider switches meanwhile.
+        if(revision==cloudSelectionRevision)cloudSelection=CloudSelection.read(raw,legacy:legacy,configured:configured);
+      });
+    }
+    await Future.wait([checkCloudflare(),if(androidCloud)for(final p in BackupProvider.values.where((p)=>p.isDrive))checkDrive(p)]);
   }
   Future<void> enableCloud(BackupProvider p,bool enabled)=>action(()async{
     final selection=cloudSelection.toggle(p,enabled);
+    cloudSelectionRevision++;
     await widget.db.setPreference(CloudSelection.key,selection.encode());
     if(mounted)setState(()=>cloudSelection=selection);
   });
@@ -210,6 +237,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final config=await showDialog<(String,String)>(context:context,builder:(c)=>CloudConfigDialog(url,token));
       if(config==null)return;
       await CloudBackup.configure(config.$1,config.$2);
+      cloudSelectionRevision++;
       if(mounted)setState(()=>cloudConfigured=true);
     });
   }
@@ -267,7 +295,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final enabled=cloudSelection.enabled.contains(p);
     final canUse=p.isDrive?(!androidCloud||cloudAvailable[p]==true):cloudConfigured;
     final status=p.isDrive?
-      (androidCloud?(canUse?'云盘已安装 · 账号在云盘中选择':'未安装云盘应用'):'账号及授权由云盘管理'):
+      (androidCloud?(!cloudAvailable.containsKey(p)?'正在检测云盘应用':canUse?'云盘已安装 · 账号在云盘中选择':'未安装云盘应用'):'账号及授权由云盘管理'):
       (cloudConfigured?'已配置连接':'未配置连接');
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SwitchListTile(key:ValueKey('cloud-provider-${p.name}'),contentPadding:EdgeInsets.zero,
