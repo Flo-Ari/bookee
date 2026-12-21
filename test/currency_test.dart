@@ -84,9 +84,17 @@ void main(){
       await tester.tap(find.byKey(const ValueKey('choose-source-currency')));await tester.pumpAndSettle();
       expect(find.text('选择原币种'),findsOneWidget);
       expect(find.byKey(const ValueKey('currency-option-CNY')),findsNothing);
-      final list=find.descendant(of:find.byKey(const ValueKey('currency-picker-list')),matching:find.byType(Scrollable));
-      final option=find.byKey(const ValueKey('currency-option-USDT'));
-      await tester.scrollUntilVisible(option,160,scrollable:list);
+      final list=find.byKey(const ValueKey('currency-picker-list'));
+      final distant=find.byKey(const ValueKey('currency-option-AED'));
+      for(var i=0;i<12&&distant.hitTestable().evaluate().isEmpty;i++){
+        await tester.drag(list,const Offset(0,-180));await tester.pumpAndSettle();
+      }
+      expect(distant.hitTestable(),findsOneWidget);
+      await tester.tap(distant.hitTestable());await tester.pumpAndSettle();
+      expect(find.text('AED · 阿联酋迪拉姆'),findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('choose-source-currency')));await tester.pumpAndSettle();
+      final option=find.byKey(const ValueKey('currency-option-USDT')).hitTestable();
+      expect(option,findsOneWidget);
       await tester.tap(option);await tester.pumpAndSettle();
       expect(find.text('USDT · 泰达币'),findsOneWidget);
       expect(find.text('¥720.00'),findsNothing);

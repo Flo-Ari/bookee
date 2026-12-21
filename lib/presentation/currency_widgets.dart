@@ -14,13 +14,14 @@ class CurrencyPicker extends StatelessWidget{
   final String title;
   const CurrencyPicker(this.selected,{super.key,this.excluded,this.title='选择基础货币'});
   @override Widget build(BuildContext context){
-    final codes=currencies.keys.where((code)=>code!=excluded).toList();
+    const frequent=['CNY','USD','USDT','USDC','EUR','HKD','JPY'];
+    final codes=[...frequent,...currencies.keys.where((code)=>!frequent.contains(code))].where((code)=>code!=excluded).toList();
     final scheme=Theme.of(context).colorScheme;
     return AlertDialog(
       title:Text(title),
       contentPadding:const EdgeInsets.fromLTRB(12,12,12,0),
       content:SizedBox(width:300,height:min(360.0,MediaQuery.sizeOf(context).height*.48),
-        child:ListView.separated(key:const ValueKey('currency-picker-list'),itemCount:codes.length,
+        child:Scrollbar(child:ListView.separated(primary:true,key:const ValueKey('currency-picker-list'),itemCount:codes.length,
           separatorBuilder:(_,index)=>const Divider(height:1),
           itemBuilder:(context,index){
             final code=codes[index],active=code==selected;
@@ -30,7 +31,7 @@ class CurrencyPicker extends StatelessWidget{
               leading:SizedBox(width:48,child:Text(code,style:TextStyle(color:scheme.onSurface,fontWeight:FontWeight.w600))),
               trailing:active?Icon(Icons.check,color:scheme.onSurface):null,
               onTap:()=>Navigator.pop(context,code)));
-          })),
+          }))),
       actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('取消'))],
     );
   }
