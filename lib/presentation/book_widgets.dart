@@ -21,13 +21,42 @@ class BookPicker extends StatelessWidget {
       FilledButton.icon(onPressed:()=>Navigator.pop(context,'create'),icon:const Icon(Icons.add),label:const Text('新建账本')),
     ]));
 }
+class BookTemplatePicker extends StatelessWidget{
+  const BookTemplatePicker({super.key});
+  IconData icon(String id)=>switch(id){
+    'business'=>Icons.storefront_outlined,'reimburse'=>Icons.receipt_long_outlined,
+    'company'=>Icons.business_center_outlined,'team'=>Icons.groups_outlined,
+    'retail'=>Icons.shopping_bag_outlined,_=>Icons.auto_awesome_outlined,
+  };
+  @override Widget build(BuildContext context){
+    final scheme=Theme.of(context).colorScheme;
+    return ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.80),
+      child:SingleChildScrollView(padding:const EdgeInsets.fromLTRB(16,0,16,22),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+          Text('选择账本模板',style:Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height:14),
+          GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,
+            crossAxisSpacing:10,mainAxisSpacing:10,childAspectRatio:1.15,children:[
+            for(final t in BookTemplate.presets)GlassPanel(radius:20,blur:false,child:InkWell(
+              key:ValueKey('book-template-${t.id}'),borderRadius:BorderRadius.circular(20),
+              onTap:()=>Navigator.pop(context,t),child:Padding(padding:const EdgeInsets.all(12),child:Column(
+                crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
+                  Icon(icon(t.id),color:scheme.primary,size:25),const SizedBox(height:6),
+                  Text(t.name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w600)),
+                  const SizedBox(height:3),
+                  Text(t.description,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:11,color:scheme.onSurfaceVariant)),
+                ])))),
+          ]),
+        ])));
+  }
+}
 class BookNameDialog extends StatefulWidget {
-  final String? initial;
-  const BookNameDialog(this.initial,{super.key});
+  final String? initial,suggested;
+  const BookNameDialog(this.initial,{super.key,this.suggested});
   @override State<BookNameDialog> createState()=>_BookNameDialogState();
 }
 class _BookNameDialogState extends State<BookNameDialog>{
-  late final name=TextEditingController(text:widget.initial??'');
+  late final name=TextEditingController(text:widget.initial??widget.suggested??'');
   @override void dispose(){name.dispose();super.dispose();}
   @override Widget build(BuildContext context)=>AlertDialog(
     title:Text(widget.initial==null?'新建账本':'重命名账本'),
@@ -56,7 +85,7 @@ class _TagDialogState extends State<TagDialog>{
         IconButton(tooltip:'添加新标签',onPressed:add,icon:const Icon(Icons.add_circle_outline))]),
       const SizedBox(height:10),
       Wrap(spacing:6,runSpacing:4,children:[
-        for(final tag in <String>{...tags,...widget.existing})FilterChip(label:Text('#$tag'),selected:tags.contains(tag),
+        for(final tag in <String>{...widget.existing,...tags})FilterChip(label:Text('#$tag'),selected:tags.contains(tag),
           onSelected:(v){if(v&&tags.length>=12){setState(()=>error='最多12个标签');return;}setState((){if(v){tags.add(tag);}else{tags.remove(tag);}error=null;});}),
       ]),
     ]))),
@@ -83,7 +112,8 @@ class _RecurringPageState extends State<RecurringPage>{
   }
   Future<void> edit([RecurringRule? rule])async{
     if(data==null||busy)return;
-    final next=await showDialog<RecurringRule>(context:context,builder:(_)=>RuleDialog(data!,rule));
+    final suggestions=await widget.store.suggestedTags();if(!mounted)return;
+    final next=await showDialog<RecurringRule>(context:context,builder:(_)=>RuleDialog(data!,rule,suggestions:suggestions));
     if(next!=null)await action(()=>widget.store.saveRule(next));
   }
   Future<void> remove(RecurringRule rule)async{
@@ -110,7 +140,8 @@ class _RecurringPageState extends State<RecurringPage>{
 class RuleDialog extends StatefulWidget{
   final LedgerSnapshot data;
   final RecurringRule? initial;
-  const RuleDialog(this.data,this.initial,{super.key});
+  final List<String> suggestions;
+  const RuleDialog(this.data,this.initial,{super.key,this.suggestions=const []});
   @override State<RuleDialog> createState()=>_RuleDialogState();
 }
 class _RuleDialogState extends State<RuleDialog>{
@@ -132,7 +163,7 @@ class _RuleDialogState extends State<RuleDialog>{
       TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:'金额',prefixText:'¥',errorText:error)),
       const SizedBox(height:8),
       TextField(controller:note,maxLength:200,decoration:const InputDecoration(labelText:'备注',counterText:'')),
-      TextButton.icon(onPressed:()async{final result=await showDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,{for(final e in widget.data.entries)...e.tags}.toList()));if(result!=null&&mounted)setState(()=>tags=result);},icon:const Icon(Icons.label_outline),label:Text(tags.isEmpty?'添加标签':tags.map((t)=>'#$t').join(' '))),
+      TextButton.icon(onPressed:()async{final result=await showDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,widget.suggestions));if(result!=null&&mounted)setState(()=>tags=result);},icon:const Icon(Icons.label_outline),label:Text(tags.isEmpty?'添加标签':tags.map((t)=>'#$t').join(' '))),
       OutlinedButton.icon(onPressed:()async{final d=await showDatePicker(context:context,initialDate:first,firstDate:DateTime(1900),lastDate:DateTime(2200,12,31));if(d!=null&&mounted)setState(()=>first=d);},icon:const Icon(Icons.calendar_today_outlined),label:Text('首次 ${dateKey(first)}')),
       Row(children:[const Expanded(child:Text('重复周期')),CompactChoice<String>(value:frequency,values:const ['day','week','month','year'],label:frequencyLabel,onChange:(v)=>setState(()=>frequency=v))]),
     ]))),

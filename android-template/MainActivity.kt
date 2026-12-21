@@ -62,8 +62,8 @@ class MainActivity : FlutterActivity() {
                 }
                 try {
                     val file = File(call.argument<String>("path") ?: error("Missing path")).canonicalFile
-                    val allowed = File(cacheDir, "updates").canonicalFile
-                    require(file.parentFile == allowed && file.name == "pocket-ledger-update.apk" && file.isFile) {
+                    val allowed = File(filesDir, "updates").canonicalFile
+                    require(file.parentFile == allowed && file.name.matches(Regex("bookee-[0-9]+-[0-9a-f]{64}\\.apk")) && file.isFile) {
                         "APK must come from the private update cache"
                     }
                     verifyUpdate(file)

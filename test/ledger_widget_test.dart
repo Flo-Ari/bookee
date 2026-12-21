@@ -32,6 +32,8 @@ void main() {
     await tester.pumpWidget(LedgerApp(store));await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('book-selector')));await tester.pumpAndSettle();
     await tester.tap(find.text('新建账本'));await tester.pumpAndSettle();
+    expect(find.text('选择账本模板'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('book-template-custom')));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'出行');await tester.tap(find.text('保存'));await tester.pumpAndSettle();
     expect(find.text('旧账单'),findsNothing);
     await tester.tap(find.text('记一笔'));await tester.pumpAndSettle();

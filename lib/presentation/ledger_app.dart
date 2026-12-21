@@ -11,6 +11,7 @@ import '../application/entry_feedback.dart';
 import '../infrastructure/entry_audio.dart';
 import '../infrastructure/reminders.dart';
 import '../domain/category_rules.dart';
+import '../domain/book_templates.dart';
 import '../domain/amount_draft.dart';
 import '../domain/asset_totals.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -116,7 +117,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await action(()async{await reminder.enable(time.hour,time.minute);await widget.db.setPreference('daily_reminder',value);if(mounted)setState(()=>reminderTime=value);});
   }
   String? error;
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);period=LedgerPeriod('年',DateTime.now());initializeBooks();widget.db.preference('cloud').then((v){if(mounted&&v!=null)setState(()=>cloudProvider=v);});widget.db.preference('entry_sound').then((v){if(mounted&&v!=null)setState(()=>soundEnabled=v!='off');});widget.db.preference('hide_totals').then((v){if(mounted&&v!=null)setState(()=>hideTotals=v=='on');});widget.db.preference('daily_reminder').then((v){if(mounted&&v!=null&&RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(v))setState(()=>reminderTime=v);});}
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);period=LedgerPeriod('年',DateTime.now());initializeBooks();loadUpdateCache();widget.db.preference('cloud').then((v){if(mounted&&v!=null)setState(()=>cloudProvider=v);});widget.db.preference('entry_sound').then((v){if(mounted&&v!=null)setState(()=>soundEnabled=v!='off');});widget.db.preference('hide_totals').then((v){if(mounted&&v!=null)setState(()=>hideTotals=v=='on');});widget.db.preference('daily_reminder').then((v){if(mounted&&v!=null&&RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(v))setState(()=>reminderTime=v);});}
   Future<void> _load() async {
     try {
       await widget.db.catchUp(DateTime.now());
@@ -208,23 +209,35 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       }
     });
   }
+  UpdateManifest? cachedUpdate;
+  Future<void> loadUpdateCache()async{
+    if(!AppUpdater.supported)return;
+    try{final cached=await AppUpdater.cached();if(mounted)setState(()=>cachedUpdate=cached);}catch(_){/* optional cache */}
+  }
   Future<void> checkUpdate() async => action(()async {
     final manifest=await AppUpdater.check();
-    if(manifest==null){
-      notice('暂无可安装的新版本');
-      return;
+    if(manifest==null||!manifest.newerThan(await AppUpdater.installedCode())){
+      await loadUpdateCache();notice(manifest==null?'暂无可安装的新版本':'当前已是最新版本');return;
     }
-    if(!manifest.newerThan(await AppUpdater.installedCode())){notice('当前已是最新版本');return;}
     if(!mounted)return;
-    final ok=await confirm('发现新版本 ${manifest.version}',
-      '${manifest.tag} · ${(manifest.size/1024/1024).toStringAsFixed(1)} MB\n下载后验证 SHA-256。建议先备份。\n${AppUpdater.isIOS?'选择 SideStore 安装，或保存到文件后在 SideStore 导入续签。':'Android 将验证应用签名。'}');
-    if(!ok)return;
-    final status=await AppUpdater.downloadAndInstall(manifest,shareOrigin:shareOrigin,onProgress:(value){
-      if(mounted)setState(()=>updateProgress=value);
-    });
-    if(status=='permission_required'){notice('请允许本应用安装未知应用，然后返回重新检查更新');}
+    setState(()=>updateProgress=0);
+    await AppUpdater.cacheUpdate(manifest,onProgress:(value){if(mounted)setState(()=>updateProgress=value);});
+    if(!mounted)return;
+    setState(()=>cachedUpdate=manifest);
+    final ok=await confirm('新版本 ${manifest.version} 已缓存',
+      '安装包已通过 SHA-256 校验，以后可从「安装已缓存版本」继续安装，无需重新下载。建议先备份数据。');
+    if(ok)await _installCached();
+    else notice('更新包已缓存');
+  });
+  Future<void> _installCached()async{
+    final status=await AppUpdater.installCached(shareOrigin:shareOrigin);
+    if(status=='permission_required'){notice('请允许本应用安装未知应用，返回后点击安装已缓存版本');}
     else if(status=='installer_opened'){notice('已打开 Android 安装确认页面');}
     else if(status=='ios_shared'){notice('请在 SideStore 完成安装；不要卸载旧版');}
+  }
+  Future<void> installCached()=>action(_installCached);
+  Future<void> clearUpdateCache()=>action(()async{
+    await AppUpdater.clearCache();if(mounted)setState(()=>cachedUpdate=null);notice('已清除更新缓存');
   });
   double? updateProgress;
 
@@ -414,10 +427,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if(selected==null||!mounted)return;
     if(selected=='create'||selected.startsWith('rename:')){
       final id=selected=='create'?null:selected.substring(7);
+      BookTemplate? template;
+      if(id==null){
+        template=await showModalBottomSheet<BookTemplate>(context:context,showDragHandle:true,isScrollControlled:true,
+          builder:(_)=>const SafeArea(child:BookTemplatePicker()));
+        if(template==null||!mounted)return;
+      }
       final existing=id==null?null:books.firstWhere((b)=>b.id==id).name;
-      final name=await showDialog<String>(context:context,builder:(_)=>BookNameDialog(existing));
+      final name=await showDialog<String>(context:context,builder:(_)=>BookNameDialog(existing,
+        suggested:template?.id=='custom'?null:template?.name));
+
       if(name==null)return;
-      await action(()async{if(id==null){await widget.db.create(name);}else{await widget.db.rename(id,name);}recordScope++;await _load();});
+      await action(()async{if(id==null){await widget.db.create(name,template:template);}else{await widget.db.rename(id,name);}recordScope++;await _load();});
     }else if(selected.startsWith('delete:')){
       final id=selected.substring(7),book=books.firstWhere((b)=>b.id==id);
       if(await confirm('删除「${book.name}」？','将移除此账本及其全部明细、预算、资产和定时规则；请先备份。')){
@@ -449,8 +470,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       item(Icons.book_outlined,'账本管理',manageBooks),]),
     const SizedBox(height:12),
     settingsGroup([const Text('文件迁移',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
-    item(Icons.file_upload_outlined,'导出账本',exportWorkbook),
-    item(Icons.file_download_outlined,'导入账本',importWorkbook),]),
+    item(Icons.file_upload_outlined,'导出数据',exportWorkbook),
+    item(Icons.file_download_outlined,'导入数据',importWorkbook),]),
     if(!kIsWeb)...[
       const SizedBox(height:12),settingsGroup([const Text('云备份',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
       item(Icons.settings_outlined,'配置云',configureCloud),
@@ -459,6 +480,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       const SizedBox(height:12),settingsGroup([
       FutureBuilder<String>(future:AppUpdater.installedVersion(),builder:(c,s)=>Text('应用版本 ${s.data??''}',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold))),
       item(Icons.system_update_alt,'检查更新',checkUpdate),
+      if(cachedUpdate!=null)...[
+        ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.download_done),title:const Text('安装已缓存版本'),
+          subtitle:Text('v${cachedUpdate!.version} · ${(cachedUpdate!.size/1024/1024).toStringAsFixed(1)} MB'),
+          trailing:const Icon(Icons.chevron_right),onTap:busy?null:installCached),
+        item(Icons.delete_outline,'清除更新缓存',clearUpdateCache),
+      ],
       if(AppUpdater.isIOS)item(Icons.autorenew,'续签与更新',renewalGuide),]),
     ],
     if(busy) LinearProgressIndicator(value:updateProgress),

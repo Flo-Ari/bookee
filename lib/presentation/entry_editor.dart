@@ -270,7 +270,11 @@ class _EditorState extends State<Editor>{
           decoration:const InputDecoration(hintText:'备注（选填）',counterText:'',isDense:true,
             contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:12)))),
           IconButton(tooltip:tags.isEmpty?'添加标签':'编辑标签（${tags.length}）',icon:Icon(tags.isEmpty?Icons.label_outline:Icons.label,color:scheme.primary),onPressed:()async{
-            FocusScope.of(context).unfocus();final picked=await showDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,{for(final e in data.entries)...e.tags}.toList()));
+            FocusScope.of(context).unfocus();
+            final store=widget.service.store;
+            final suggestions=store is BookStore?await store.suggestedTags():<String>[];
+            if(!mounted)return;
+            final picked=await showDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,suggestions));
             if(picked!=null&&mounted)setState(()=>tags=picked);
           }),
         ]),

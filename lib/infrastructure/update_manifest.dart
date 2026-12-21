@@ -15,5 +15,6 @@ class UpdateManifest {
     }
     return UpdateManifest(tag:tag,version:str('version'),versionCode:code,asset:asset,sha1:sha1,sha256:sha256,size:size,notes:j['notes'] is String?j['notes']:'');
   }
+  Map<String,dynamic> toJson()=>{'tag':tag,'version':version,'versionCode':versionCode,'asset':asset,'sha256':sha256,'size':size,'notes':notes,if(sha1.isNotEmpty)'sha1':sha1};
   bool newerThan(int installedCode)=>versionCode>installedCode;
 }

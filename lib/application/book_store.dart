@@ -3,6 +3,8 @@ import '../domain/ledger_store.dart';
 import '../domain/models.dart';
 import '../domain/asset_totals.dart';
 import '../domain/category_rules.dart';
+import '../domain/book_templates.dart';
+import '../domain/tag_pool.dart';
 
 /// Routes all existing domain operations to the selected ledger. The default
 /// stays in its original SQLite tables; one atomic root snapshot saves extras.
@@ -21,6 +23,7 @@ class BookStore implements LedgerStore {
   Future<void> initialize() async {
     final s=await root.snapshot(),id=await root.preference('active_book');
     if(id!=null&&(id=='default'||(s.books??[]).any((b)=>b.id==id)))active=id;
+    try{await _readTags();}catch(_){/* optional recommendation cache */}
   }
   Future<LedgerSnapshot> fullSnapshot()=>root.snapshot();
   LedgerSnapshot current(LedgerSnapshot s)=>active=='default'?s:s.books!.firstWhere((b)=>b.id==active).data;
@@ -33,12 +36,13 @@ class BookStore implements LedgerStore {
     final all=await allBooks();if(!all.any((b)=>b.id==id))throw StateError('账本不存在');
     await root.setPreference('active_book',id);active=id;
   }
-  Future<void> create(String name)=>_serial(()async{
+  Future<void> create(String name,{BookTemplate? template})=>_serial(()async{
     final s=await root.snapshot();name=name.trim();
     if(name.isEmpty||name.length>30||[s.bookName??'默认账本',...(s.books??[]).map((b)=>b.name)].contains(name))throw StateError('账本名称为空或重复');
     final id=newId();
-    final data=LedgerSnapshot([],[],s.categories.map((k,v)=>MapEntry(k,List<String>.of(v))),
-      annualBudgets:[],assetTotals:AssetTotals.zero,categoryIcons:s.categoryIcons,rules:[]);
+    final cats=template?.categories(s.categories)??s.categories.map((k,v)=>MapEntry(k,List<String>.of(v)));
+    final icons={for(final t in cats.entries)t.key:{for(final c in t.value)if(s.icon(t.key,c)!=null)c:s.icon(t.key,c)!}};
+    final data=LedgerSnapshot([],[],cats,annualBudgets:[],assetTotals:AssetTotals.zero,categoryIcons:icons,rules:[]);
     await root.replace(copySnapshot(s,books:[...?s.books,LedgerBook(id,name,data)]));
     await _select(id);
   });
@@ -54,12 +58,13 @@ class BookStore implements LedgerStore {
     await root.replace(copySnapshot(s,books:(s.books??[]).where((b)=>b.id!=id).toList()));
     if(active==id)await _select('default');
   });
-  Future<void> _change(LedgerSnapshot Function(LedgerSnapshot) f)=>_serial(()async{
+  Future<void> _change(LedgerSnapshot Function(LedgerSnapshot) f)=>_serial(()=>_changeNow(f));
+  Future<void> _changeNow(LedgerSnapshot Function(LedgerSnapshot) f)async{
     final rootData=await root.snapshot();
     if(active=='default'){await root.replace(f(rootData));return;}
     await root.replace(copySnapshot(rootData,books:[for(final b in rootData.books??[])
       if(b.id==active)LedgerBook(b.id,b.name,f(b.data))else b]));
-  });
+  }
   Future<void> replace(LedgerSnapshot s)=>_change((_)=>s);
   Future<void> restoreLibrary(LedgerSnapshot s)=>_serial(()async{
     final old=await root.snapshot();
@@ -72,6 +77,7 @@ class BookStore implements LedgerStore {
       incoming=copySnapshot(s,categories:cats,entries:entries,books:old.books??[],rules:old.rules??[],bookName:old.bookName??'默认账本');
     }
     await root.replace(incoming);await _select('default');
+    try{await root.setPreference(TagPool.preferenceKey,_poolFrom(incoming).encode());}catch(_){/* recommendation cache is not authoritative */}
   });
   Future<String?> preference(String key)async {
     if(key==AssetTotals.preferenceKey&&active!='default')return (await snapshot()).assetTotals?.encode();
@@ -81,14 +87,30 @@ class BookStore implements LedgerStore {
     if(key==AssetTotals.preferenceKey&&active!='default'){await _change((s)=>copySnapshot(s,assets:AssetTotals.decode(value)));return;}
     await root.setPreference(key,value);
   }
-  Future<void> save(LedgerEntry e)async{
-    if(active=='default'){await _serial(()=>root.save(e));return;}
-    await _change((s){
+  TagPool _poolFrom(LedgerSnapshot s)=>TagPool.fromEntries([...s.entries,for(final b in s.books??<LedgerBook>[])...b.data.entries]);
+  Future<TagPool> _readTags()async{
+    final raw=await root.preference(TagPool.preferenceKey);
+    if(raw!=null){try{return TagPool.decode(raw);}catch(_){/* rebuild invalid older cache */}}
+    final pool=_poolFrom(await root.snapshot());
+    try{await root.setPreference(TagPool.preferenceKey,pool.encode());}catch(_){/* still show recommendations */}return pool;
+  }
+  Future<List<String>> suggestedTags()=>_serial(()async=>(await _readTags()).names);
+  Future<void> _recordTags(List<String> tags)async{
+    if(tags.isEmpty)return;
+    try{final pool=await _readTags();await root.setPreference(TagPool.preferenceKey,pool.record(tags).encode());}catch(_){/* a cache failure must not report a saved bill as failed */}
+  }
+  Future<void> save(LedgerEntry e)=>_serial(()async{
+    final data=await snapshot();
+    final old=data.entries.where((v)=>v.id==e.id).firstOrNull;
+    final newTags=e.tags.where((t)=>!(old?.tags.contains(t)??false)).toList();
+    if(active=='default'){await root.save(e);}
+    else{await _changeNow((s){
       final cats=s.categories.map((k,v)=>MapEntry(k,List<String>.of(v)));
       final list=cats.putIfAbsent(e.type,()=>[]);if(!list.contains(e.category))list.add(e.category);
       return copySnapshot(s,entries:[...s.entries.where((x)=>x.id!=e.id),e],categories:cats);
-    });
-  }
+    });}
+    await _recordTags(newTags);
+  });
   Future<void> remove(String id)async{
     if(active=='default'){await _serial(()=>root.remove(id));return;}
     await _change((s)=>copySnapshot(s,entries:s.entries.where((e)=>e.id!=id).toList()));
@@ -115,9 +137,13 @@ class BookStore implements LedgerStore {
     if(active=='default'){await _serial(()=>root.reorderCategories(type,order));return;}
     await _change((s){CategoryRules.validateOrder(s.categories[type]??[],order);return copySnapshot(s,categories:{...s.categories,type:order});});
   }
-  Future<void> saveRule(RecurringRule rule)=>_change((s){
-    final rules=[...(s.rules??[]).where((x)=>x.id!=rule.id),rule];validateRules(rules,s.categories);
-    return copySnapshot(s,rules:rules);
+  Future<void> saveRule(RecurringRule rule)=>_serial(()async{
+    final previous=(await snapshot()).rules?.where((r)=>r.id==rule.id).firstOrNull;
+    await _changeNow((s){
+      final rules=[...(s.rules??[]).where((x)=>x.id!=rule.id),rule];validateRules(rules,s.categories);
+      return copySnapshot(s,rules:rules);
+    });
+    await _recordTags(rule.tags.where((t)=>!(previous?.tags.contains(t)??false)).toList());
   });
   Future<void> removeRule(String id)=>_change((s)=>copySnapshot(s,rules:(s.rules??[]).where((r)=>r.id!=id).toList()));
   Future<void> catchUp(DateTime now)=>_serial(()async{
