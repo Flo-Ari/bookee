@@ -84,7 +84,11 @@ void main(){
       expect(find.text('¥734.69'),findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('choose-source-currency')));await tester.pumpAndSettle();
       final yen=find.byKey(const ValueKey('currency-option-JPY'));
-      await tester.ensureVisible(yen);await tester.pumpAndSettle();
+      final list=find.byKey(const ValueKey('inline-currency-list'));
+      for(var i=0;i<10&&yen.hitTestable().evaluate().isEmpty;i++){
+        await tester.drag(list,const Offset(0,-160));await tester.pumpAndSettle();
+      }
+      expect(yen.hitTestable(),findsOneWidget);
       await tester.tap(yen.hitTestable());await tester.pumpAndSettle();
       expect(requests,['USDT','JPY']);
       expect(find.text('¥4.80'),findsOneWidget);

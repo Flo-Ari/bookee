@@ -85,9 +85,11 @@ void main() {
     await openEntry();
     await tester.tap(find.byKey(const ValueKey('amount-key-2')));await tester.pump();
     await tester.tap(done);await tester.pump();
-    await tester.pump(const Duration(milliseconds:400));
-    await tester.pump();
+    for(var i=0;i<20&&find.byType(Celebration).evaluate().isEmpty;i++){
+      await tester.pump(const Duration(milliseconds:100));
+    }
     expect(find.byType(Celebration),findsOneWidget);
+    expect(find.byType(Editor),findsNothing);
     await tester.pumpAndSettle();
     expect(cues.where((c)=>c==EntryCue.complete).length,1);
     expect(find.byType(Celebration),findsNothing);

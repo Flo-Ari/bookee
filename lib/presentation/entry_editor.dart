@@ -290,7 +290,7 @@ class _EditorState extends State<Editor>{
         TextButton.icon(onPressed:exitConversion,icon:const Icon(Icons.arrow_back,size:18),label:const Text('普通记账')),
         const Spacer(),Text(category??'',style:TextStyle(color:scheme.onSurfaceVariant)),
       ])),
-      Expanded(child:GlassPanel(radius:26,margin:const EdgeInsets.fromLTRB(12,4,12,6),padding:const EdgeInsets.all(12),
+      if(!keyboardOpen)Expanded(child:GlassPanel(radius:26,margin:const EdgeInsets.fromLTRB(12,4,12,6),padding:const EdgeInsets.all(12),
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Row(children:[
             Expanded(child:TextButton.icon(key:const ValueKey('choose-source-currency'),
@@ -321,12 +321,12 @@ class _EditorState extends State<Editor>{
           if(quoteLoading)const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2))
           else IconButton(key:const ValueKey('refresh-exchange-rate'),tooltip:'刷新汇率',onPressed:source==null?null:refreshQuote,icon:const Icon(Icons.refresh)),
         ])),
-      Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:2),child:TextField(
+      if(!choosingSource)Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:2),child:TextField(
         key:const ValueKey('foreign-note'),controller:note,maxLines:1,maxLength:200,textInputAction:TextInputAction.done,
         onTap:()=>widget.feedback(EntryCue.note),onChanged:(_)=>widget.feedback(EntryCue.note),
         onSubmitted:(_)=>FocusScope.of(context).unfocus(),decoration:const InputDecoration(hintText:'备注（选填）',counterText:'',isDense:true,contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:8)))),
-      if(!keyboardOpen)Padding(padding:const EdgeInsets.fromLTRB(9,0,9,4),child:keypad(keyHeight,scheme))
-      else TextButton(onPressed:()=>FocusScope.of(context).unfocus(),child:const Text('返回数字键盘')),
+      if(!keyboardOpen&&!choosingSource)Padding(padding:const EdgeInsets.fromLTRB(9,0,9,4),child:keypad(keyHeight,scheme))
+      else if(keyboardOpen) TextButton(onPressed:()=>FocusScope.of(context).unfocus(),child:const Text('返回数字键盘')),
     ]);
   }
 
