@@ -318,7 +318,7 @@ class DistributionRing extends StatelessWidget {
   final List<MapEntry<String,int>> rows;
   final int total;
   const DistributionRing(this.rows,this.total,{super.key});
-  static const palette=[accent,Color(0xFF90AB88),Color(0xFFE0AE78),Color(0xFF718EAE),Color(0xFFB99BCB),Color(0xFFC7CFC6)];
+  static const palette=[Color(0xFF666666),Color(0xFF949494),Color(0xFFBBBBBB),Color(0xFF454545),Color(0xFFD4D4D4),Color(0xFF818181)];
   @override Widget build(BuildContext context)=>GlassPanel(child:Padding(
     padding:const EdgeInsets.all(13),child:Row(children:[
       Semantics(label:'分类占比环形图',child:SizedBox(width:100,height:100,child:CustomPaint(painter:_RingPainter(rows,total)))),

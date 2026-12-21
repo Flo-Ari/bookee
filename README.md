@@ -1,4 +1,4 @@
-# bookee · 步齐记账
+# bookee · 小书记账
 Android-first Flutter / SQLite offline ledger, Apache-2.0. Single public repository: Flo-Ari/bookee (source and APK releases). No real ledger data in Git, tags, APK, or preview.
 
 ## 功能

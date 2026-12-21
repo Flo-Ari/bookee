@@ -1,67 +1,79 @@
 part of 'ledger_app.dart';
 
-// Bookee's own quiet, teal-tinted glass design. Keep text contrast independent
-// of the decorative backdrop, and avoid blur on repeating list/grid cells.
+// Neutral translucent glass over one continuous graphite/silver backdrop.
+Color glassBase(Brightness brightness)=>brightness==Brightness.dark?const Color(0xFF252629):const Color(0xFFDADBDD);
 ThemeData bookeeTheme(Brightness brightness) {
   final dark=brightness==Brightness.dark;
-  final scheme=ColorScheme.fromSeed(seedColor:accent,brightness:brightness).copyWith(
-    primary:dark?const Color(0xFF9AD6C7):const Color(0xFF246E63),
-    onPrimary:dark?const Color(0xFF08392F):Colors.white,
-    primaryContainer:dark?const Color(0xFF203E37):const Color(0xFFD9EEE8),
-    onPrimaryContainer:dark?const Color(0xFFB8E8DC):const Color(0xFF164D43),
+  final scheme=ColorScheme.fromSeed(seedColor:const Color(0xFF767676),brightness:brightness).copyWith(
+    primary:dark?const Color(0xFFE9E9E9):const Color(0xFF303030),
+    onPrimary:dark?const Color(0xFF202020):Colors.white,
+    primaryContainer:dark?const Color(0xFF535353):const Color(0xFFC7C7C7),
+    onPrimaryContainer:dark?Colors.white:const Color(0xFF202020),
+    secondary:dark?const Color(0xFFD2D2D2):const Color(0xFF505050),
+    onSecondary:dark?Colors.black:Colors.white,
+    secondaryContainer:dark?const Color(0xFF414141):const Color(0xFFD4D4D4),
+    onSecondaryContainer:dark?Colors.white:Colors.black,
+    tertiary:dark?const Color(0xFFCCCCCC):const Color(0xFF555555),
+    tertiaryContainer:dark?const Color(0xFF464646):const Color(0xFFD8D8D8),
+    onTertiaryContainer:dark?Colors.white:Colors.black,
     surface:dark?Colors.black:Colors.white,
-    surfaceContainerLowest:dark?Colors.black:Colors.white,
-    surfaceContainerLow:dark?const Color(0xFF151C1B):const Color(0xFFF7FAF9),
-    surfaceContainer:dark?const Color(0xFF1B2421):const Color(0xFFF1F7F5),
-    surfaceContainerHigh:dark?const Color(0xFF222F2B):const Color(0xFFEAF4F0),
-    surfaceContainerHighest:dark?const Color(0xFF293632):const Color(0xFFDEEAE6),
-    onSurface:dark?const Color(0xFFF2F6F5):const Color(0xFF172522),
-    onSurfaceVariant:dark?const Color(0xFFBECBC6):const Color(0xFF4C6059),
-    outlineVariant:dark?const Color(0xFF354440):const Color(0xFFDCEAE5),
+    surfaceTint:Colors.transparent,
+    surfaceContainerLowest:dark?const Color(0xFF202020):const Color(0xFFECECEC),
+    surfaceContainerLow:dark?const Color(0xFF333333):const Color(0xFFE4E4E4),
+    surfaceContainer:dark?const Color(0xFF3B3B3B):const Color(0xFFDCDCDC),
+    surfaceContainerHigh:dark?const Color(0xFF454545):const Color(0xFFD0D0D0),
+    surfaceContainerHighest:dark?const Color(0xFF515151):const Color(0xFFC5C5C5),
+    onSurface:dark?const Color(0xFFF7F7F7):const Color(0xFF171717),
+    onSurfaceVariant:dark?const Color(0xFFCECECE):const Color(0xFF414141),
+    outline:dark?const Color(0xFF929292):const Color(0xFF797979),
+    outlineVariant:dark?const Color(0xFF5C5C5C):const Color(0xFFB9B9B9),
   );
-  final edge=BorderSide(color:scheme.outlineVariant);
-  final rounded=RoundedRectangleBorder(borderRadius:BorderRadius.circular(22),side:edge);
-  return ThemeData(useMaterial3:true,colorScheme:scheme,scaffoldBackgroundColor:scheme.surface,
-    navigationBarTheme:NavigationBarThemeData(backgroundColor:Colors.transparent,indicatorColor:scheme.primaryContainer,elevation:0,height:64),
+  final edge=BorderSide(color:dark?Colors.white.withValues(alpha:.18):Colors.white.withValues(alpha:.66),width:.8);
+  final rounded=RoundedRectangleBorder(borderRadius:BorderRadius.circular(24),side:edge);
+  final glass=dark?const Color(0xFF414141).withValues(alpha:.89):const Color(0xFFE6E6E6).withValues(alpha:.92);
+  return ThemeData(useMaterial3:true,colorScheme:scheme,scaffoldBackgroundColor:glassBase(brightness),
+    dividerColor:scheme.outlineVariant.withValues(alpha:.38),
+    navigationBarTheme:NavigationBarThemeData(backgroundColor:Colors.transparent,indicatorColor:scheme.primaryContainer.withValues(alpha:.66),elevation:0,height:64),
     appBarTheme:AppBarTheme(backgroundColor:Colors.transparent,foregroundColor:scheme.onSurface,elevation:0,scrolledUnderElevation:0,centerTitle:true),
-    inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:scheme.surfaceContainerLow,
+    inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:glassTileColorFor(dark),
       border:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:edge),
       enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:edge),
       focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:scheme.primary))),
-    cardTheme:CardThemeData(color:scheme.surfaceContainerLow,elevation:0,shape:rounded),
-    dialogTheme:DialogThemeData(backgroundColor:scheme.surfaceContainerLow.withValues(alpha:.97),surfaceTintColor:Colors.transparent,shape:rounded),
-    bottomSheetTheme:BottomSheetThemeData(backgroundColor:scheme.surfaceContainerLow,surfaceTintColor:Colors.transparent,
-      shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(26)))),
-    popupMenuTheme:PopupMenuThemeData(color:scheme.surfaceContainerLow,surfaceTintColor:Colors.transparent,shape:rounded),
+    cardTheme:CardThemeData(color:glass,elevation:0,shape:rounded),
+    dialogTheme:DialogThemeData(backgroundColor:glass,surfaceTintColor:Colors.transparent,shape:rounded),
+    bottomSheetTheme:BottomSheetThemeData(backgroundColor:glass,surfaceTintColor:Colors.transparent,
+      shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(28)))),
+    popupMenuTheme:PopupMenuThemeData(color:glass,surfaceTintColor:Colors.transparent,shape:rounded),
     outlinedButtonTheme:OutlinedButtonThemeData(style:OutlinedButton.styleFrom(
-      backgroundColor:scheme.surfaceContainerLow,shape:const StadiumBorder(),side:edge)),
+      backgroundColor:glassTileColorFor(dark),shape:const StadiumBorder(),side:edge)),
     filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(shape:const StadiumBorder())),
     segmentedButtonTheme:SegmentedButtonThemeData(style:ButtonStyle(
       side:const WidgetStatePropertyAll(BorderSide.none),
-      backgroundColor:WidgetStateProperty.resolveWith((states)=>states.contains(WidgetState.selected)?scheme.primaryContainer:scheme.surfaceContainerHigh),
+      backgroundColor:WidgetStateProperty.resolveWith((states)=>states.contains(WidgetState.selected)?scheme.primaryContainer.withValues(alpha:.74):glassTileColorFor(dark)),
       foregroundColor:WidgetStateProperty.resolveWith((states)=>states.contains(WidgetState.selected)?scheme.onPrimaryContainer:scheme.onSurfaceVariant),
       shape:const WidgetStatePropertyAll(StadiumBorder()))),
-    floatingActionButtonTheme:FloatingActionButtonThemeData(backgroundColor:scheme.primary,
-      foregroundColor:scheme.onPrimary,shape:const StadiumBorder(),elevation:2),
+    floatingActionButtonTheme:FloatingActionButtonThemeData(backgroundColor:scheme.primaryContainer,
+      foregroundColor:scheme.onPrimaryContainer,shape:StadiumBorder(side:edge),elevation:0),
   );
 }
 
+Color glassTileColorFor(bool dark)=>Colors.white.withValues(alpha:dark ? .10:.35);
 Color glassTileColor(BuildContext context,{bool selected=false}) {
   final scheme=Theme.of(context).colorScheme;
-  return selected?scheme.primaryContainer:scheme.surfaceContainerLow.withValues(alpha:.88);
+  return selected?scheme.primaryContainer.withValues(alpha:.80):glassTileColorFor(scheme.brightness==Brightness.dark);
 }
 
-BoxDecoration glassDecoration(BuildContext context,{double radius=20,bool selected=false}) {
+BoxDecoration glassDecoration(BuildContext context,{double radius=24,bool selected=false}) {
   final scheme=Theme.of(context).colorScheme;
   final dark=scheme.brightness==Brightness.dark;
   return BoxDecoration(
     borderRadius:BorderRadius.circular(radius),
     gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[
-      (selected?scheme.primaryContainer:dark?scheme.surfaceContainerHigh:Colors.white).withValues(alpha:.92),
-      (selected?scheme.primaryContainer:scheme.surfaceContainerLow).withValues(alpha:.78),
-    ]),
-    border:Border.all(color:selected?scheme.primary:scheme.outlineVariant.withValues(alpha:.9)),
-    boxShadow:[if(!dark)BoxShadow(color:const Color(0xFF88B2A5).withValues(alpha:.12),blurRadius:16,offset:const Offset(0,5))],
+      (selected?scheme.primaryContainer:Colors.white).withValues(alpha:dark ? .20:.55),
+      Colors.white.withValues(alpha:dark ? .08:.16),
+      Colors.white.withValues(alpha:dark ? .035:.04),
+    ],stops:const [0,.52,1]),
+    border:Border.all(color:Colors.white.withValues(alpha:dark ? .23:.64),width:.9),
   );
 }
 
@@ -70,12 +82,12 @@ class GlassPanel extends StatelessWidget {
   final EdgeInsetsGeometry padding,margin;
   final double radius;
   final bool blur;
-  const GlassPanel({super.key,required this.child,this.padding=EdgeInsets.zero,this.margin=EdgeInsets.zero,this.radius=22,this.blur=true});
+  const GlassPanel({super.key,required this.child,this.padding=EdgeInsets.zero,this.margin=EdgeInsets.zero,this.radius=24,this.blur=true});
   @override Widget build(BuildContext context) {
     final content=DecoratedBox(decoration:glassDecoration(context,radius:radius),
       child:Material(type:MaterialType.transparency,child:Padding(padding:padding,child:child)));
     return Padding(padding:margin,child:ClipRRect(borderRadius:BorderRadius.circular(radius),
-      child:blur?BackdropFilter(filter:ImageFilter.blur(sigmaX:10,sigmaY:10),child:content):content));
+      child:blur?BackdropFilter(filter:ImageFilter.blur(sigmaX:16,sigmaY:16),child:content):content));
   }
 }
 
@@ -94,16 +106,15 @@ class _WaterLightPainter extends CustomPainter {
   const _WaterLightPainter(this.dark);
   @override void paint(Canvas canvas,Size size) {
     final rect=Offset.zero&size;
-    final base=dark?Colors.black:Colors.white;
-    final tint=dark?const Color(0xFF12231F):const Color(0xFFE0F1EC);
-    canvas.drawRect(rect,Paint()..shader=LinearGradient(begin:Alignment.topRight,end:Alignment.bottomLeft,
-      colors:[tint,base,base,tint],stops:const [0,.29,.80,1]).createShader(rect));
-    for(var i=0;i<3;i++){
-      final y=size.height*(.10+i*.065);
-      final path=Path()..moveTo(-20,y)..cubicTo(size.width*.34,y-90,size.width*.60,y+72,size.width+20,y-24);
-      canvas.drawPath(path,Paint()..style=PaintingStyle.stroke..strokeWidth=1.5
-        ..color=(dark?const Color(0xFF79B8A6):const Color(0xFF95C6B7)).withValues(alpha:dark ? .08 : .20));
-    }
+    final colors=dark?const [Color(0xFF383838),Color(0xFF202020),Color(0xFF353535)]:
+      const [Color(0xFFE5E5E5),Color(0xFFD0D0D0),Color(0xFFE1E1E1)];
+    canvas.drawRect(rect,Paint()..shader=LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+      colors:colors,stops:const [0,.55,1]).createShader(rect));
+    // Very soft neutral highlights; no opaque white wedges between widgets.
+    final halo=Rect.fromCircle(center:Offset(size.width*.18,size.height*.22),radius:size.height*.58);
+    canvas.drawRect(rect,Paint()..shader=RadialGradient(colors:[
+      Colors.white.withValues(alpha:dark ? .09:.30),Colors.white.withValues(alpha:0),
+    ]).createShader(halo));
   }
   @override bool shouldRepaint(covariant _WaterLightPainter oldDelegate)=>oldDelegate.dark!=dark;
 }

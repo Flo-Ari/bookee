@@ -34,8 +34,9 @@ part 'entry_editor.dart';
 part 'asset_widgets.dart';
 part 'glass_theme.dart';
 part 'book_widgets.dart';
+part 'celebration.dart';
 
-const accent=Color(0xFF297D70);
+const accent=Color(0xFF575757);
 
 Future<void> startApp() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,7 +57,7 @@ class _LedgerAppState extends State<LedgerApp>{
   @override void initState(){super.initState();widget.db.preference('theme').then((v){if(mounted)setState(()=>mode=ThemeMode.values.firstWhere((m)=>m.name==v,orElse:()=>ThemeMode.system));});}
   ThemeData theme(Brightness brightness)=>bookeeTheme(brightness);
   @override Widget build(BuildContext context)=>MaterialApp(
-    title:'步齐记账',debugShowCheckedModeBanner:false,locale:const Locale('zh','CN'),
+    title:'小书记账',debugShowCheckedModeBanner:false,locale:const Locale('zh','CN'),
     supportedLocales:const [Locale('zh','CN'),Locale('en','US')],localizationsDelegates:GlobalMaterialLocalizations.delegates,
     theme:theme(Brightness.light),darkTheme:theme(Brightness.dark),themeMode:mode,
     home:Home(books,feedback:widget.feedback,mode:mode,onTheme:(v){setState(()=>mode=v);widget.db.setPreference('theme',v.name);}),
@@ -73,6 +74,8 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<LedgerBook> books=[];
+  int celebration=0;
+  bool celebrating=false;
   String get bookName=>books.where((b)=>b.id==widget.db.active).firstOrNull?.name??'默认账本';
   @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&!busy){_load();loadCloudSettings();}}
   @override void dispose(){WidgetsBinding.instance.removeObserver(this);super.dispose();}
@@ -145,7 +148,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final result=await Navigator.of(context).push<LedgerEntry>(MaterialPageRoute(
       fullscreenDialog:true,builder:(c)=>Editor(data!,LedgerService(widget.db),initial:initial,initialDate:date,feedback:entryCue)));
     await _load();
-    if(result!=null) await action(()async{await widget.db.save(result);entryCue(EntryCue.complete);await _load();});
+    if(result!=null) await action(()async{await widget.db.save(result);entryCue(EntryCue.complete);
+      if(initial==null&&mounted&&!MediaQuery.of(context).disableAnimations)setState((){celebration++;celebrating=true;});
+      await _load();});
   }
   Future<void> delete(LedgerEntry e) async {
     await action(()async{await widget.db.remove(e.id);await _load();notice('已删除');});
@@ -158,7 +163,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final bytes=LedgerWorkbook.encode(await widget.db.fullSnapshot());
     final name='账本_${DateTime.now().millisecondsSinceEpoch}.xlsx';
     await Share.shareXFiles([XFile.fromData(bytes,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name:name)],
-      fileNameOverrides:[name],text:'步齐记账 Excel 备份',sharePositionOrigin:shareOrigin);
+      fileNameOverrides:[name],text:'小书记账 Excel 备份',sharePositionOrigin:shareOrigin);
   });
   Future<void> restore(Uint8List bytes) async {
     final s=LedgerWorkbook.decode(bytes);
@@ -350,10 +355,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final dark=Theme.of(context).brightness==Brightness.dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value:(dark?SystemUiOverlayStyle.light:SystemUiOverlayStyle.dark).copyWith(
-        statusBarColor:Colors.transparent,systemNavigationBarColor:Theme.of(context).colorScheme.surface,
+        statusBarColor:Colors.transparent,systemNavigationBarColor:glassBase(Theme.of(context).brightness),
         systemNavigationBarIconBrightness:dark?Brightness.light:Brightness.dark),
-      child:Scaffold(
-      body:TotalsVisibility(hidden:hideTotals,child:GlassBackdrop(child:SafeArea(bottom:false,child:data==null
+      child:GlassBackdrop(child:Stack(fit:StackFit.expand,children:[Scaffold(backgroundColor:Colors.transparent,
+      body:TotalsVisibility(hidden:hideTotals,child:SafeArea(bottom:false,child:data==null
         ? Center(child:error==null?const CircularProgressIndicator():Text('读取失败：$error'))
         : Column(children:[
           if(page<=2)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,2),child:Row(children:[
@@ -371,11 +376,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onDeleteAnnual:(b)async{if(await confirm('删除预算？','仅移除预算，不影响账单。'))await action(()async{
               await widget.db.removeAnnualBudget(b.year,b.category);await _load();notice('预算已删除');});}),
           settings(),
-        ]))])))),
+        ]))]))),
       floatingActionButton:page<=1&&data!=null?FloatingActionButton.extended(
         onPressed:busy?null:()=>edit(),
         icon:const Icon(Icons.add),label:const Text('记一笔')):null,
-      bottomNavigationBar:GlassPanel(margin:const EdgeInsets.fromLTRB(10,0,10,4),radius:25,child:NavigationBar(selectedIndex:page,
+      bottomNavigationBar:GlassPanel(margin:const EdgeInsets.fromLTRB(8,0,8,3),radius:28,child:NavigationBar(selectedIndex:page,
         onDestinationSelected:(v)=>setState(()=>page=v),
         destinations:const [
           NavigationDestination(icon:Icon(Icons.receipt_long_outlined),selectedIcon:Icon(Icons.receipt_long),label:'明细'),
@@ -383,7 +388,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           NavigationDestination(icon:Icon(Icons.widgets_outlined),selectedIcon:Icon(Icons.widgets),label:'其他'),
           NavigationDestination(icon:Icon(Icons.storage_outlined),selectedIcon:Icon(Icons.storage),label:'备份'),
         ])),
-    ));
+      ),
+      if(celebrating)Positioned.fill(child:Celebration(key:ValueKey('celebration-$celebration'),onEnd:(){
+        if(mounted)setState(()=>celebrating=false);
+      })),
+    ])));
   }
 
   Future<void> editAssets() async {

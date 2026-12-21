@@ -84,8 +84,13 @@ void main() {
     store.fail=false;
     await openEntry();
     await tester.tap(find.byKey(const ValueKey('amount-key-2')));await tester.pump();
-    await tester.tap(done);await tester.pumpAndSettle();
+    await tester.tap(done);await tester.pump();
+    await tester.pump(const Duration(milliseconds:400));
+    await tester.pump();
+    expect(find.byType(Celebration),findsOneWidget);
+    await tester.pumpAndSettle();
     expect(cues.where((c)=>c==EntryCue.complete).length,1);
+    expect(find.byType(Celebration),findsNothing);
     expect((await store.snapshot()).entries.single.cents,200);
     expect(find.text('已保存到本机'),findsNothing);
     await tester.tap(find.text('备份'));await tester.pumpAndSettle();
@@ -110,6 +115,9 @@ void main() {
     final app=tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.theme!.colorScheme.surface,Colors.white);
     expect(app.darkTheme!.colorScheme.surface,Colors.black);
+    expect(app.title,'小书记账');
+    expect(app.theme!.colorScheme.primary,const Color(0xFF303030));
+    expect(app.darkTheme!.colorScheme.primary,const Color(0xFFE9E9E9));
     expect(find.byType(GlassBackdrop),findsOneWidget);
     expect(find.ancestor(of:find.byType(NavigationBar),matching:find.byType(GlassPanel)),findsOneWidget);
     expect(find.byKey(const ValueKey('records-summary')),findsOneWidget);

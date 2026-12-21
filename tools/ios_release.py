@@ -20,7 +20,7 @@ def metadata(ipa, version, code, repo):
         if len(plists) != 1 or any(p.endswith("/embedded.mobileprovision") for p in z.namelist()):
             raise ValueError("Expected a single unsigned app with no provisioning profile")
         p = plistlib.loads(z.read(plists[0]))
-        expected = {"CFBundleIdentifier": BUNDLE, "CFBundleDisplayName": "步齐记账",
+        expected = {"CFBundleIdentifier": BUNDLE, "CFBundleDisplayName": "小书记账",
                     "CFBundleShortVersionString": version, "CFBundleVersion": str(code)}
         if any(str(p.get(k)) != v for k,v in expected.items()) or "iPhoneOS" not in p.get("CFBundleSupportedPlatforms", []):
             raise ValueError("IPA identity, version or platform mismatch")
@@ -39,9 +39,9 @@ def metadata(ipa, version, code, repo):
     date = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00","Z")
     item = dict(version=version, buildVersion=str(code), date=date, localizedDescription="bookee iOS", downloadURL=url,
                 size=size, sha256=sha, minOSVersion=minimum)
-    app = dict(name="步齐记账", bundleIdentifier=BUNDLE, developerName="Flo-Ari",
+    app = dict(name="小书记账", bundleIdentifier=BUNDLE, developerName="Flo-Ari",
                subtitle="离线个人记账", localizedDescription="本地 SQLite，Excel 迁移和手动云备份。",
-               iconURL=f"https://raw.githubusercontent.com/{repo}/{tag}/branding/bookee-icon.png", tintColor="297D70", category="utilities",
+               iconURL=f"https://raw.githubusercontent.com/{repo}/{tag}/branding/bookee-icon.png", tintColor="777777", category="utilities",
                appPermissions={"entitlements": [], "privacy": []},
                versions=[item], version=version, versionDate=date, versionDescription=item["localizedDescription"],
                downloadURL=url, size=size)

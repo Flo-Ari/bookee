@@ -9,7 +9,7 @@ class IOSReleaseTest(unittest.TestCase):
     def test_metadata_and_wrong_platform(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)/"bookee.ipa"
-            info = dict(CFBundleIdentifier="cn.personal.ledger.bookee", CFBundleDisplayName="步齐记账",
+            info = dict(CFBundleIdentifier="cn.personal.ledger.bookee", CFBundleDisplayName="小书记账",
                         CFBundleShortVersionString="0.1.10", CFBundleVersion="13",
                         CFBundleSupportedPlatforms=["iPhoneOS"], CFBundleExecutable="Runner", MinimumOSVersion="15.0")
             def make():

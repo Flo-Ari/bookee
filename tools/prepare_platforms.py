@@ -2,7 +2,7 @@
 """Create deterministic platform shell, then overlay the project's native installer."""
 from pathlib import Path
 import shutil, subprocess, tempfile, re, json
-from brand_icon import apply_android, apply_web
+from brand_icon import apply_android, apply_web, ICON_NAME
 root=Path(__file__).resolve().parents[1]
 if not shutil.which('flutter'):
     raise SystemExit('Flutter SDK not found on PATH')
@@ -16,12 +16,12 @@ with tempfile.TemporaryDirectory() as parent:
 # Public branding only. Keep the package identifier and SQLite path stable.
 web_manifest=root/'web/manifest.json'
 web_metadata=json.loads(web_manifest.read_text(encoding='utf-8'))
-web_metadata.update(name='步齐记账',short_name='bookee',description='离线个人记账')
+web_metadata.update(name='小书记账',short_name='小书记账',description='离线个人记账',theme_color='#777777',background_color='#DADBDD')
 web_manifest.write_text(json.dumps(web_metadata,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 web_index=root/'web/index.html'
 html=web_index.read_text(encoding='utf-8')
-html=re.sub(r'<title>[^<]*</title>','<title>步齐记账 · bookee</title>',html)
-html=re.sub(r'(<meta[^>]*name="apple-mobile-web-app-title"[^>]*content=")[^"]*(")',r'\g<1>步齐记账\2',html)
+html=re.sub(r'<title>[^<]*</title>','<title>小书记账 · bookee</title>',html)
+html=re.sub(r'(<meta[^>]*name="apple-mobile-web-app-title"[^>]*content=")[^"]*(")',r'\g<1>小书记账\2',html)
 html=re.sub(r'(<meta[^>]*name="description"[^>]*content=")[^"]*(")',r'\g<1>离线个人记账\2',html)
 web_index.write_text(html,encoding='utf-8')
 
@@ -33,11 +33,11 @@ def bookee_label(match):
     tag=match.group(0)
     label=r'android:label\s*=\s*(?:"[^"]*"|\'[^\']*\')'
     if re.search(label,tag):
-        return re.sub(label,'android:label="步齐记账"',tag)
-    return tag.replace('>', ' android:label="步齐记账">',1)
+        return re.sub(label,'android:label="小书记账"',tag)
+    return tag.replace('>', ' android:label="小书记账">',1)
 def application_brand(match):
     tag=bookee_label(match)
-    for key,value in [('icon','@mipmap/ic_launcher'),('roundIcon','@mipmap/ic_launcher_round')]:
+    for key,value in [('icon','@mipmap/'+ICON_NAME),('roundIcon','@mipmap/'+ICON_NAME+'_round')]:
         attr=rf'android:{key}\s*=\s*(?:"[^"]*"|\'[^\']*\')'
         if re.search(attr,tag):
             tag=re.sub(attr,f'android:{key}="{value}"',tag)
@@ -46,7 +46,11 @@ def application_brand(match):
     return tag
 source,n=re.subn(r'<application\b[^>]*>',application_brand,source,count=1)
 if n!=1:raise SystemExit('Android application manifest not found')
-source=re.sub(r'<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>',bookee_label,source)
+def activity_brand(match):
+    tag=bookee_label(match)
+    tag=re.sub(r'android:icon\s*=\s*(?:"[^"]*"|\'[^\']*\')','android:icon="@mipmap/'+ICON_NAME+'"',tag) if 'android:icon=' in tag else tag.replace('>',' android:icon="@mipmap/'+ICON_NAME+'">',1)
+    return tag
+source=re.sub(r'<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*>',activity_brand,source)
 
 permissions=[]
 for name in ['INTERNET','REQUEST_INSTALL_PACKAGES','POST_NOTIFICATIONS','RECEIVE_BOOT_COMPLETED']:

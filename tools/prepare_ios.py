@@ -29,7 +29,7 @@ def prepare():
     project.write_text(text)
     plist = ios / "Runner/Info.plist"
     data = plistlib.loads(plist.read_bytes())
-    data.update(CFBundleDisplayName="步齐记账", CFBundleName="bookee")
+    data.update(CFBundleDisplayName="小书记账", CFBundleName="bookee")
     plist.write_bytes(plistlib.dumps(data, sort_keys=False))
     podfile = ios / "Podfile"
     if podfile.exists():

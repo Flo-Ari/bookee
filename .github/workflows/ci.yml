@@ -50,12 +50,13 @@ jobs:
           test -x "$AAPT"
           "$AAPT" dump badging build/app/outputs/flutter-apk/app-debug.apk > "$RUNNER_TEMP/apk-badging.txt"
           grep -F "package: name='cn.personal.ledger.pocket_ledger'" "$RUNNER_TEMP/apk-badging.txt"
-          grep -F "application-label:'步齐记账'" "$RUNNER_TEMP/apk-badging.txt"
-          grep -F "launchable-activity:" "$RUNNER_TEMP/apk-badging.txt" | grep -F "label='步齐记账'"
+          grep -F "application-label:'小书记账'" "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "launchable-activity:" "$RUNNER_TEMP/apk-badging.txt" | grep -F "label='小书记账'"
           "$AAPT" dump resources build/app/outputs/flutter-apk/app-debug.apk > "$RUNNER_TEMP/apk-resources.txt"
-          grep -F "bookee_icon_foreground" "$RUNNER_TEMP/apk-resources.txt"
-          grep -F "bookee_icon_background" "$RUNNER_TEMP/apk-resources.txt"
-          grep -F "mipmap/ic_launcher_round" "$RUNNER_TEMP/apk-resources.txt"
+          grep -F "bookee_icon_foreground_glass18" "$RUNNER_TEMP/apk-resources.txt"
+          grep -F "bookee_icon_background_glass18" "$RUNNER_TEMP/apk-resources.txt"
+          grep -F "mipmap/ic_launcher_glass18_round" "$RUNNER_TEMP/apk-resources.txt"
+          python3 tools/verify_launcher_icon.py build/app/outputs/flutter-apk/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-debug-apk
@@ -186,6 +187,12 @@ jobs:
           flutter build apk --release
           mkdir -p release
           cp build/app/outputs/flutter-apk/app-release.apk release/bookee.apk
+          python3 tools/verify_launcher_icon.py release/bookee.apk
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          "$AAPT" dump badging release/bookee.apk > "$RUNNER_TEMP/release-badging.txt"
+          grep -F "application-label:'小书记账'" "$RUNNER_TEMP/release-badging.txt"
+          "$AAPT" dump resources release/bookee.apk > "$RUNNER_TEMP/release-resources.txt"
+          grep -F "mipmap/ic_launcher_glass18_round" "$RUNNER_TEMP/release-resources.txt"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           # Preserve verification output for diagnosis; never print signing secrets.
           test -x "$APKSIGNER"

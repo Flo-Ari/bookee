@@ -1,4 +1,4 @@
-# bookee · 步齐记账
+# bookee · 小书记账
 - Android first, Flutter; web is a QA preview, not the production ledger.
 - Offline SQLite is authoritative; only explicit user actions may call cloud endpoints.
 - Keep money as integer cents in SQLite. Portable XLSX uses yuan. Never invent transaction details from annual totals.
