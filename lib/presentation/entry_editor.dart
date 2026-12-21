@@ -231,9 +231,19 @@ class _EditorState extends State<Editor>{
     }));
   }
 
+  Future<void> convertAmount()async{
+    final cents=amount.validCents;
+    if(cents==null){setState(()=>error='先输入需要换算的外币金额');return;}
+    FocusScope.of(context).unfocus();
+    final result=await showDialog<int>(context:context,builder:(_)=>CurrencyConversionDialog(target:data.baseCurrency,cents:cents));
+    if(result!=null&&mounted)setState((){amount=AmountDraft(money(result));replaceInitialAmount=false;error=null;});
+  }
+
   Widget keypad(double keyHeight,ColorScheme scheme){
     const keys=[['7','8','9','+'],['4','5','6','-'],['1','2','3','clear'],['.','0','backspace','done']];
     return Column(key:const ValueKey('amount-keypad'),children:[
+      Align(alignment:Alignment.centerRight,child:SizedBox(height:32,child:TextButton.icon(key:const ValueKey('amount-key-convert'),
+        onPressed:changing?null:convertAmount,icon:const Icon(Icons.currency_exchange,size:17),label:Text('换算 · ${data.baseCurrency}')))),
       for(final row in keys) Row(children:[
         for(final key in row) Expanded(child:Padding(padding:const EdgeInsets.all(3),
           child:SizedBox(height:keyHeight,child:Material(
@@ -257,11 +267,11 @@ class _EditorState extends State<Editor>{
           Expanded(child:Text(category!,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:13),maxLines:1,overflow:TextOverflow.ellipsis)),
           const SizedBox(width:12),
           Expanded(flex:3,child:Semantics(label:'金额',child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,
-            child:Text('¥${amount.expression.isEmpty?'0.00':amount.expression}',key:const ValueKey('amount-display'),
+            child:Text('${currencyPrefix(data.baseCurrency)}${amount.expression.isEmpty?'0.00':amount.expression}',key:const ValueKey('amount-display'),
               style:TextStyle(fontSize:30,fontWeight:FontWeight.w700,color:scheme.onSurface))))),
         ]),
         if(amount.hasOperation&&total!=null)
-          Text('= ¥${money(total)}',textAlign:TextAlign.right,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:13)),
+          Text('= ${currencyPrefix(data.baseCurrency)}${money(total)}',textAlign:TextAlign.right,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:13)),
         if(error!=null)Text(error!,style:TextStyle(color:scheme.error,fontSize:12)),
         const SizedBox(height:6),
         Row(children:[Expanded(child:TextField(key:const ValueKey('entry-note'),controller:note,maxLength:200,maxLines:1,

@@ -12,7 +12,7 @@ class AssetSummaryCard extends StatelessWidget {
         Text(label,style:TextStyle(fontSize:12,color:scheme.onSurfaceVariant)),
         const SizedBox(height:6),
         FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
-          child:Text('¥${displayTotal(context,cents)}',key:ValueKey('asset-$label'),style:TextStyle(fontSize:19,
+          child:Text('${currencyMark(context)}${displayTotal(context,cents)}',key:ValueKey('asset-$label'),style:TextStyle(fontSize:19,
             fontWeight:net?FontWeight.w700:FontWeight.w500,
             color:net?(cents<0?scheme.error:scheme.primary):scheme.onSurface))),
       ]));
@@ -61,10 +61,10 @@ class _AssetTotalsDialogState extends State<AssetTotalsDialog>{
     title:const Text('管理资产'),
     content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       TextField(key:const ValueKey('asset-input'),controller:assets,keyboardType:const TextInputType.numberWithOptions(decimal:true),
-        decoration:InputDecoration(labelText:'资产总额',prefixText:'¥ ',errorText:assetError)),
+        decoration:InputDecoration(labelText:'资产总额',prefixText:currencyMark(context),errorText:assetError)),
       const SizedBox(height:12),
       TextField(key:const ValueKey('liability-input'),controller:debts,keyboardType:const TextInputType.numberWithOptions(decimal:true),
-        decoration:InputDecoration(labelText:'负债总额',prefixText:'¥ ',errorText:debtError)),
+        decoration:InputDecoration(labelText:'负债总额',prefixText:currencyMark(context),errorText:debtError)),
       const SizedBox(height:10),
       const Text('手动记录当前余额，独立于日常收支。净资产 = 资产 − 负债。',style:TextStyle(fontSize:12)),
     ])),

@@ -93,7 +93,7 @@ void main() {
     expect(find.byType(Celebration),findsNothing);
     expect((await store.snapshot()).entries.single.cents,200);
     expect(find.text('已保存到本机'),findsNothing);
-    await tester.tap(find.text('备份'));await tester.pumpAndSettle();
+    await tester.tap(find.text('设置'));await tester.pumpAndSettle();
     await tester.tap(find.text('记账音效'));await tester.pumpAndSettle();
     expect(await store.preference('entry_sound'),'off');
     final count=cues.length;

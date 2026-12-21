@@ -74,6 +74,6 @@ class CategoryRules {
     final previous=icons[type]?.remove(old);
     if(!merge&&previous!=null)icons[type]![next]=previous;
     return LedgerSnapshot(history.entries.map((e)=>HistoricAmount(e.key.$1,e.key.$2,e.value)).toList(),
-      entries,cats,budgets:budgets.entries.map((e)=>LedgerBudget(e.key.$1,e.key.$2,e.value)).toList(),annualBudgets:s.annualBudgets==null?null:annual.entries.map((e)=>AnnualBudget(e.key.$1,e.key.$2,e.value)).toList(),categoryIcons:icons,assetTotals:s.assetTotals,rules:s.rules?.map((r)=>r.type==type&&r.category==old?r.copy(category:next):r).toList(),books:s.books,bookName:s.bookName);
+      entries,cats,budgets:budgets.entries.map((e)=>LedgerBudget(e.key.$1,e.key.$2,e.value)).toList(),annualBudgets:s.annualBudgets==null?null:annual.entries.map((e)=>AnnualBudget(e.key.$1,e.key.$2,e.value)).toList(),categoryIcons:icons,assetTotals:s.assetTotals,rules:s.rules?.map((r)=>r.type==type&&r.category==old?r.copy(category:next):r).toList(),books:s.books,bookName:s.bookName,baseCurrency:s.baseCurrency);
   }
 }

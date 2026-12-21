@@ -52,10 +52,10 @@ class LedgerBook {
 }
 LedgerSnapshot copySnapshot(LedgerSnapshot s,{List<LedgerEntry>? entries,List<HistoricAmount>? history,
   Map<String,List<String>>? categories,Map<String,Map<String,String>>? icons,List<LedgerBudget>? budgets,
-  List<AnnualBudget>? annualBudgets,AssetTotals? assets,List<RecurringRule>? rules,List<LedgerBook>? books,String? bookName})
+  List<AnnualBudget>? annualBudgets,AssetTotals? assets,List<RecurringRule>? rules,List<LedgerBook>? books,String? bookName,String? baseCurrency})
   =>LedgerSnapshot(history??s.history,entries??s.entries,categories??s.categories,budgets:budgets??s.budgets,
     annualBudgets:annualBudgets??s.annualBudgets,categoryIcons:icons??s.categoryIcons,assetTotals:assets??s.assetTotals,
-    rules:rules??s.rules,books:books??s.books,bookName:bookName??s.bookName);
+    rules:rules??s.rules,books:books??s.books,bookName:bookName??s.bookName,baseCurrency:baseCurrency??s.baseCurrency);
 /// Generate all due occurrences in one snapshot, advance the cursor even when
 /// the deterministic ID already exists. Deleted occurrences are not recreated.
 LedgerSnapshot applyRecurring(LedgerSnapshot s,DateTime now){
@@ -83,6 +83,7 @@ LedgerSnapshot applyRecurring(LedgerSnapshot s,DateTime now){
 /// The default ledger retains its original SQL tables. Additional ledgers and
 /// rules are serialized atomically in one SQLite preference, not browser storage.
 Map<String,dynamic> bookSnapshotMap(LedgerSnapshot s)=> {
+  'currency':validCurrency(s.baseCurrency),
   'entries':s.entries.map((e)=>e.toMap()).toList(),
   'history':s.history.map((e)=>e.toMap()).toList(),
   'categories':s.categories,'icons':s.categoryIcons,
@@ -108,13 +109,13 @@ LedgerSnapshot bookSnapshotFromMap(Map<String,dynamic> m){
   final rules=(m['rules'] as List).map((x)=>RecurringRule.fromMap(Map<String,dynamic>.from(x as Map))).toList();
   final icons=(m['icons'] as Map).map((k,v)=>MapEntry(k as String,Map<String,String>.from(v as Map)));
   validateRules(rules,cats);
-  return LedgerSnapshot(h,entries,cats,budgets:budgets,annualBudgets:annual,assetTotals:AssetTotals.decode(m['assets'] as String),categoryIcons:icons,rules:rules);
+  return LedgerSnapshot(h,entries,cats,budgets:budgets,annualBudgets:annual,assetTotals:AssetTotals.decode(m['assets'] as String),categoryIcons:icons,rules:rules,baseCurrency:validCurrency(m['currency']));
 }
 void validateRules(List<RecurringRule> rules,Map<String,List<String>> categories){
   if(rules.map((r)=>r.id).toSet().length!=rules.length||rules.any((r)=>!r.valid||!(categories[r.type]?.contains(r.category)??false)))throw const FormatException('定时规则或分类无效');
 }
 String encodeLibrary(LedgerSnapshot s)=>jsonEncode({
-  'name':s.bookName??'默认账本','rules':(s.rules??[]).map((r)=>r.toMap()).toList(),
+  'name':s.bookName??'默认账本','currency':validCurrency(s.baseCurrency),'rules':(s.rules??[]).map((r)=>r.toMap()).toList(),
   'books':(s.books??[]).map((b)=>{'id':b.id,'name':b.name,'data':bookSnapshotMap(b.data)}).toList(),
 });
 LedgerSnapshot decodeLibrary(LedgerSnapshot s,String raw){
@@ -124,5 +125,5 @@ LedgerSnapshot decodeLibrary(LedgerSnapshot s,String raw){
   final books=(m['books'] as List).map((r)=>LedgerBook(r['id'] as String,r['name'] as String,bookSnapshotFromMap(Map<String,dynamic>.from(r['data'] as Map)))).toList();
   if(name.trim().isEmpty||name.length>30||books.any((b)=>b.id.isEmpty||b.id=='default'||b.name.trim().isEmpty||b.name.length>30)||books.map((b)=>b.id).toSet().length!=books.length||{name,...books.map((b)=>b.name)}.length!=books.length+1)throw const FormatException('账本信息无效');
   validateRules(rules,s.categories);
-  return copySnapshot(s,rules:rules,books:books,bookName:name);
+  return copySnapshot(s,rules:rules,books:books,bookName:name,baseCurrency:validCurrency(m['currency']));
 }

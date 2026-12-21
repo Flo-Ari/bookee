@@ -16,7 +16,7 @@ class BillBalanceCard extends StatelessWidget {
       Text(label,style:TextStyle(color:scheme.onSurface,fontSize:13)),
       const SizedBox(height:4),
       FittedBox(alignment:Alignment.centerLeft,fit:BoxFit.scaleDown,
-        child:Text('¥${displayTotal(context,value)}',style:TextStyle(color:scheme.onSurface,fontWeight:FontWeight.w700,fontSize:18))),
+        child:Text('${currencyMark(context)}${displayTotal(context,value)}',style:TextStyle(color:scheme.onSurface,fontWeight:FontWeight.w700,fontSize:18))),
     ]);
     return GlassPanel(padding:const EdgeInsets.all(18),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -29,7 +29,7 @@ class BillBalanceCard extends StatelessWidget {
             onPressed:index>=0&&index<ordered.length-1?()=>onYearChanged(ordered[index+1]):null,icon:const Icon(Icons.arrow_right,size:26)),
         ]),
         const SizedBox(height:5),
-        FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text('¥${displayTotal(context,flow.balance)}',
+        FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text('${currencyMark(context)}${displayTotal(context,flow.balance)}',
           key:const ValueKey('annual-balance'),style:TextStyle(fontSize:32,fontWeight:FontWeight.w800,color:scheme.primary))),
         const SizedBox(height:16),
         Row(children:[
@@ -40,7 +40,7 @@ class BillBalanceCard extends StatelessWidget {
         ]),
         if(undated>0)...[
           const SizedBox(height:12),
-          Text('含未分月的历史支出 ¥${displayTotal(context,undated)}',style:TextStyle(fontSize:12,color:scheme.onSurface)),
+          Text('含未分月的历史支出 ${currencyMark(context)}${displayTotal(context,undated)}',style:TextStyle(fontSize:12,color:scheme.onSurface)),
         ],
       ]));
   }

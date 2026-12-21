@@ -13,6 +13,8 @@ import '../infrastructure/reminders.dart';
 import '../domain/category_rules.dart';
 import '../domain/book_templates.dart';
 import '../domain/amount_draft.dart';
+import '../domain/currency.dart';
+import '../infrastructure/exchange_rates.dart';
 import '../domain/asset_totals.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:file_selector/file_selector.dart' as selector;
@@ -35,6 +37,7 @@ part 'asset_widgets.dart';
 part 'glass_theme.dart';
 part 'book_widgets.dart';
 part 'celebration.dart';
+part 'currency_widgets.dart';
 
 const accent=Color(0xFF575757);
 
@@ -358,7 +361,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         statusBarColor:Colors.transparent,systemNavigationBarColor:glassBase(Theme.of(context).brightness),
         systemNavigationBarIconBrightness:dark?Brightness.light:Brightness.dark),
       child:GlassBackdrop(child:Stack(fit:StackFit.expand,children:[Scaffold(backgroundColor:Colors.transparent,
-      body:TotalsVisibility(hidden:hideTotals,child:SafeArea(bottom:false,child:data==null
+      body:CurrencyScope(code:data?.baseCurrency??'CNY',child:TotalsVisibility(hidden:hideTotals,child:SafeArea(bottom:false,child:data==null
         ? Center(child:error==null?const CircularProgressIndicator():Text('读取失败：$error'))
         : Column(children:[
           if(page<=2)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,2),child:Row(children:[
@@ -376,7 +379,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onDeleteAnnual:(b)async{if(await confirm('删除预算？','仅移除预算，不影响账单。'))await action(()async{
               await widget.db.removeAnnualBudget(b.year,b.category);await _load();notice('预算已删除');});}),
           settings(),
-        ]))]))),
+        ]))])))),
       floatingActionButton:page<=1&&data!=null?FloatingActionButton.extended(
         onPressed:busy?null:()=>edit(),
         icon:const Icon(Icons.add),label:const Text('记一笔')):null,
@@ -386,7 +389,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           NavigationDestination(icon:Icon(Icons.receipt_long_outlined),selectedIcon:Icon(Icons.receipt_long),label:'明细'),
           NavigationDestination(icon:Icon(Icons.insights_outlined),selectedIcon:Icon(Icons.insights),label:'概览'),
           NavigationDestination(icon:Icon(Icons.widgets_outlined),selectedIcon:Icon(Icons.widgets),label:'其他'),
-          NavigationDestination(icon:Icon(Icons.storage_outlined),selectedIcon:Icon(Icons.storage),label:'备份'),
+          NavigationDestination(icon:Icon(Icons.settings_outlined),selectedIcon:Icon(Icons.settings),label:'设置'),
         ])),
       ),
       if(celebrating)Positioned.fill(child:Celebration(key:ValueKey('celebration-$celebration'),onEnd:(){
@@ -396,7 +399,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> editAssets() async {
-    final next=await showDialog<AssetTotals>(context:context,builder:(_)=>AssetTotalsDialog(assetTotals));
+    final next=await showDialog<AssetTotals>(context:context,builder:(_)=>CurrencyScope(code:data?.baseCurrency??'CNY',child:AssetTotalsDialog(assetTotals)));
     if(next==null||!mounted)return;
     await action(()async{
       await LedgerService(widget.db).saveAssetTotals(next);
@@ -497,7 +500,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         const Expanded(child:Text('分类统计',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold))),
         Text('按金额排序',style:TextStyle(color:Theme.of(context).colorScheme.onSurfaceVariant,fontSize:12)),
       ])),
-      if(rows.isEmpty) const Empty(icon:Icons.bar_chart_rounded,text:'本周期还没有记录。可在备份页导入 Excel 或直接记一笔。'),
+      if(rows.isEmpty) const Empty(icon:Icons.bar_chart_rounded,text:'本周期还没有记录。可在设置页导入 Excel 或直接记一笔。'),
       for(final row in rows) InkWell(onTap:()=>setState((){
         recordCategory=row.key;recordType=type;recordPeriod=period;recordScope++;page=0;
       }),borderRadius:BorderRadius.circular(16),child:CategoryRow(name:row.key,icon:s.icon(type,row.key),cents:row.value,percent:row.value/total*100,max:rows.first.value)),
@@ -567,6 +570,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await _load();
   }
 
+  Future<void> chooseBaseCurrency()async{
+    final snapshot=data;
+    if(snapshot==null||busy)return;
+    if(snapshot.hasMoneyData){notice('已有金额数据，不能更改基础货币。请新建账本后设置。');return;}
+    final selected=await showDialog<String>(context:context,builder:(_)=>CurrencyPicker(snapshot.baseCurrency));
+    if(selected==null||selected==snapshot.baseCurrency||!mounted)return;
+    await action(()async{await widget.db.setBaseCurrency(selected);await _load();});
+  }
   Widget settingsGroup(List<Widget> children)=>GlassPanel(padding:const EdgeInsets.fromLTRB(14,12,14,6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children));
   Widget settings()=>ListView(key:const ValueKey('settings-list'),padding:const EdgeInsets.fromLTRB(18,10,18,30),children:[
     settingsGroup([const Text('外观',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
@@ -580,7 +591,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     settingsGroup([const Text('记账设置',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.notifications_outlined),title:const Text('定时提醒'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(reminderTime.isEmpty?'未开启':reminderTime),const Icon(Icons.chevron_right)]),onTap:busy?null:configureReminder),
       item(Icons.repeat,'定时记账',manageRecurring),
-      item(Icons.book_outlined,'账本管理',manageBooks),]),
+      item(Icons.book_outlined,'账本管理',manageBooks),
+      ListTile(key:const ValueKey('base-currency-setting'),contentPadding:EdgeInsets.zero,leading:const Icon(Icons.currency_exchange),
+        title:const Text('基础货币'),subtitle:Text('$bookName · ${currencyTitle(data?.baseCurrency??'CNY')}'),
+        trailing:const Icon(Icons.chevron_right),onTap:busy?null:chooseBaseCurrency),]),
     const SizedBox(height:12),
     settingsGroup([const Text('文件迁移',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     item(Icons.file_upload_outlined,'导出数据',exportWorkbook),
@@ -624,7 +638,7 @@ class CategoryRow extends StatelessWidget{
       const SizedBox(width:12),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[Expanded(child:Text(name,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:15))),
-          Text('¥${displayTotal(context,cents)}',style:const TextStyle(fontSize:15,fontWeight:FontWeight.w600))]),
+          Text('${currencyMark(context)}${displayTotal(context,cents)}',style:const TextStyle(fontSize:15,fontWeight:FontWeight.w600))]),
         const SizedBox(height:8),Row(children:[Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(4),
           child:LinearProgressIndicator(minHeight:6,value:cents/max,backgroundColor:Theme.of(context).colorScheme.surfaceContainerHighest,color:Theme.of(context).colorScheme.primary))),
           const SizedBox(width:10),SizedBox(width:46,child:Text('${percent.toStringAsFixed(1)}%',textAlign:TextAlign.right,

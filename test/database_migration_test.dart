@@ -6,11 +6,32 @@ import 'package:bookee/database_native.dart';
 import 'package:bookee/models.dart';
 import 'package:bookee/domain/asset_totals.dart';
 import 'package:bookee/application/ledger_service.dart';
+import 'package:bookee/application/book_store.dart';
 import 'package:bookee/workbook.dart';
 
 void main(){
   ffi.sqfliteFfiInit();
   databaseFactory=ffi.databaseFactoryFfi;
+  test('账本基础货币跨 SQLite 重启，旧金额保持不变',()async{
+    final dir=await Directory.systemTemp.createTemp('bookee-currency');
+    try{
+      final path='${dir.path}/test.db',db=LedgerDatabase(databasePath:path);
+      await db.open();
+      final store=BookStore(db);await store.initialize();
+      await store.create('外币');await store.setBaseCurrency('USDC');
+      final id=store.active;
+      await store.save(const LedgerEntry(id:'stable',type:'expense',category:'餐饮',date:'2026-12-01',note:'',cents:1050));
+      await db.db.close();
+      final reopened=LedgerDatabase(databasePath:path);await reopened.open();
+      final next=BookStore(reopened);await next.initialize();
+      expect(next.active,id);expect((await next.snapshot()).baseCurrency,'USDC');
+      expect((await next.snapshot()).entries.single.cents,1050);
+      final backup=LedgerWorkbook.decode(LedgerWorkbook.encode(await next.fullSnapshot()));
+      expect(backup.books!.single.data.baseCurrency,'USDC');
+      await next.select('default');expect((await next.snapshot()).baseCurrency,'CNY');
+      await reopened.db.close();
+    }finally{await dir.delete(recursive:true);}
+  });
   test('旧版 SQLite 升级保留交易和分类，预算跨重启保存和完整恢复',() async{
     final dir=await Directory.systemTemp.createTemp('pocket-ledger-migration');
     final path='${dir.path}/test.db';

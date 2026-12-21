@@ -5,6 +5,7 @@ import '../domain/asset_totals.dart';
 import '../domain/category_rules.dart';
 import '../domain/book_templates.dart';
 import '../domain/tag_pool.dart';
+import '../domain/currency.dart';
 
 /// Routes all existing domain operations to the selected ledger. The default
 /// stays in its original SQLite tables; one atomic root snapshot saves extras.
@@ -46,6 +47,13 @@ class BookStore implements LedgerStore {
     await root.replace(copySnapshot(s,books:[...?s.books,LedgerBook(id,name,data)]));
     await _select(id);
   });
+  Future<void> setBaseCurrency(String code)=>_serial(()async{
+    code=validCurrency(code);
+    final s=await snapshot();
+    if(s.baseCurrency==code)return;
+    if(s.hasMoneyData)throw StateError('已有金额数据，不能更改基础货币，请新建账本');
+    await _changeNow((current)=>copySnapshot(current,baseCurrency:code,bookName:active=='default'?(current.bookName??'默认账本'):null));
+  });
   Future<void> rename(String id,String name)=>_serial(()async{
     name=name.trim();final s=await root.snapshot();
     if(name.isEmpty||name.length>30|| (await allBooks()).any((b)=>b.id!=id&&b.name==name))throw StateError('账本名称为空或重复');
@@ -70,6 +78,7 @@ class BookStore implements LedgerStore {
     final old=await root.snapshot();
     var incoming=s;
     if(s.books==null){
+      if(old.baseCurrency!=s.baseCurrency)throw StateError('旧版备份为人民币，不能与外币账本混合恢复');
       final cats=s.categories.map((k,v)=>MapEntry(k,List<String>.of(v)));
       for(final r in old.rules??<RecurringRule>[]){final list=cats.putIfAbsent(r.type,()=>[]);if(!list.contains(r.category))list.add(r.category);}
       final tags={for(final e in old.entries)e.id:e.tags};

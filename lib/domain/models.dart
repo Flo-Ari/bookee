@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'asset_totals.dart';
+import 'currency.dart';
 part 'book_models.dart';
 
 String money(int cents) => (cents / 100).toStringAsFixed(2);
@@ -47,7 +48,9 @@ class LedgerSnapshot {
   final List<RecurringRule>? rules;
   final List<LedgerBook>? books;
   final String? bookName;
-  const LedgerSnapshot(this.history,this.entries,this.categories,{this.budgets=const [],this.annualBudgets,this.categoryIcons=const {},this.assetTotals,this.rules,this.books,this.bookName});
+  final String baseCurrency;
+  const LedgerSnapshot(this.history,this.entries,this.categories,{this.budgets=const [],this.annualBudgets,this.categoryIcons=const {},this.assetTotals,this.rules,this.books,this.bookName,this.baseCurrency='CNY'});
+  bool get hasMoneyData=>entries.isNotEmpty||history.isNotEmpty||budgets.isNotEmpty||(annualBudgets?.isNotEmpty??false)||(rules?.isNotEmpty??false)||(assetTotals?.assetCents??0)!=0||(assetTotals?.liabilityCents??0)!=0;
   String? icon(String type,String name)=>categoryIcons[type]?[name];
 }
 

@@ -78,7 +78,7 @@ class LedgerDatabase implements LedgerStore {
   });
   Future<void> replace(LedgerSnapshot s)=>db.transaction((txn) async{
     // Legacy files have no asset field: preserve existing local balances.
-    if(s.books!=null||s.rules!=null||s.bookName!=null){
+    if(s.books!=null||s.rules!=null||s.bookName!=null||s.baseCurrency!='CNY'){
       final encoded=encodeLibrary(s);decodeLibrary(s,encoded);
       await txn.insert('preferences',{'key':'book_library_v1','value':encoded},conflictAlgorithm:ConflictAlgorithm.replace);
     }

@@ -65,7 +65,7 @@ class LedgerDatabase implements LedgerStore {
     _cats[type]=List.of(order);
   }
   Future<void> replace(LedgerSnapshot s) async {
-    if(s.books!=null||s.rules!=null||s.bookName!=null){final encoded=encodeLibrary(s);decodeLibrary(s,encoded);_preferences['book_library_v1']=encoded;}
+    if(s.books!=null||s.rules!=null||s.bookName!=null||s.baseCurrency!='CNY'){final encoded=encodeLibrary(s);decodeLibrary(s,encoded);_preferences['book_library_v1']=encoded;}
     if(s.assetTotals!=null)_preferences[AssetTotals.preferenceKey]=s.assetTotals!.encode();
     _history=List.of(s.history);_entries..clear()..addEntries(s.entries.map((e)=>MapEntry(e.id,e)));
     _icons=s.categoryIcons.map((k,v)=>MapEntry(k,Map.of(v)));

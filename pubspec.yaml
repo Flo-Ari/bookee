@@ -1,7 +1,7 @@
 name: bookee
 description: 离线个人记账，Excel 迁移和可选手动云备份。
 publish_to: none
-version: 0.1.18+21
+version: 0.1.19+22
 environment:
   sdk: '>=3.4.0 <4.0.0'
 dependencies:

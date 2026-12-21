@@ -52,7 +52,7 @@ void main(){
       final db=LedgerDatabase(seedTransactions:false);await db.open();
       await db.setPreference('cloud','Google Drive');
       await tester.pumpWidget(LedgerApp(db));await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of:find.byType(NavigationBar),matching:find.text('备份')));await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of:find.byType(NavigationBar),matching:find.text('设置')));await tester.pumpAndSettle();
       final one=find.byKey(const ValueKey('cloud-provider-oneDrive'));
       await tester.scrollUntilVisible(one,200,scrollable:find.descendant(of:find.byKey(const ValueKey('settings-list')),matching:find.byType(Scrollable)));
       final google=find.byKey(const ValueKey('cloud-provider-googleDrive'));

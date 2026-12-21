@@ -129,7 +129,7 @@ class _RecurringPageState extends State<RecurringPage>{
         const Text('按周期自动补记收支；关闭应用期间的到期账单将在下次打开时生成。'),
         const SizedBox(height:10),
         for(final r in data!.rules??<RecurringRule>[])GlassPanel(margin:const EdgeInsets.only(bottom:8),padding:const EdgeInsets.all(12),child:Column(children:[
-          Row(children:[Icon(iconFor(r.category,data!.icon(r.type,r.category))),const SizedBox(width:10),Expanded(child:Text(r.category,style:const TextStyle(fontWeight:FontWeight.w600))),Text('¥${money(r.cents)}'),
+          Row(children:[Icon(iconFor(r.category,data!.icon(r.type,r.category))),const SizedBox(width:10),Expanded(child:Text(r.category,style:const TextStyle(fontWeight:FontWeight.w600))),Text('${currencyPrefix(data!.baseCurrency)}${money(r.cents)}'),
             Switch(value:r.enabled,onChanged:busy?null:(v)=>action(()=>widget.store.saveRule(r.copy(enabled:v))))]),
           Row(children:[Expanded(child:Text('${frequencyLabel(r.frequency)} · 下次 ${r.nextDate}',style:Theme.of(context).textTheme.bodySmall)),IconButton(tooltip:'编辑规则',onPressed:busy?null:()=>edit(r),icon:const Icon(Icons.edit_outlined)),IconButton(tooltip:'删除规则',onPressed:busy?null:()=>remove(r),icon:const Icon(Icons.delete_outline))]),
           if(r.note.isNotEmpty)Align(alignment:Alignment.centerLeft,child:Text(r.note)),
@@ -160,7 +160,7 @@ class _RuleDialogState extends State<RuleDialog>{
       const SizedBox(height:8),
       CategoryGridChoice(value:category,values:widget.data.categories[type]??['其他'],label:(v)=>v,icon:(v)=>iconFor(v,widget.data.icon(type,v)),onChange:(v)=>setState(()=>category=v)),
       const SizedBox(height:8),
-      TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:'金额',prefixText:'¥',errorText:error)),
+      TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:'金额',prefixText:currencyPrefix(widget.data.baseCurrency),errorText:error)),
       const SizedBox(height:8),
       TextField(controller:note,maxLength:200,decoration:const InputDecoration(labelText:'备注',counterText:'')),
       TextButton.icon(onPressed:()async{final result=await showDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,widget.suggestions));if(result!=null&&mounted)setState(()=>tags=result);},icon:const Icon(Icons.label_outline),label:Text(tags.isEmpty?'添加标签':tags.map((t)=>'#$t').join(' '))),

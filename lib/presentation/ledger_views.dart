@@ -24,7 +24,7 @@ class EntryTile extends StatelessWidget {
       ])),
       const SizedBox(width:12),
       Flexible(child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:Text(
-        '${entry.type=='expense'?'-':'+'}¥${money(entry.cents)}',
+        '${entry.type=='expense'?'-':'+'}${currencyMark(context)}${money(entry.cents)}',
         style:TextStyle(fontSize:17,color:entry.type=='income'?scheme.primary:scheme.onSurface)))),
     ])));
   }
@@ -71,7 +71,7 @@ class _RecordsPaneState extends State<RecordsPane>{
     Widget amount(String name,int cents,Color color)=>Expanded(flex:2,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(name,style:TextStyle(fontSize:12,color:scheme.onSurfaceVariant)),
       const SizedBox(height:6),
-      FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text('¥${displayTotal(context,cents)}',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600,color:color))),
+      FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text('${currencyMark(context)}${displayTotal(context,cents)}',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600,color:color))),
     ]));
     return GlassPanel(key:const ValueKey('records-summary'),padding:const EdgeInsets.fromLTRB(18,12,18,16),
       child:Row(children:[
@@ -131,7 +131,7 @@ class _RecordsPaneState extends State<RecordsPane>{
     final prefix=period==null||period!.kind=='年'?'${d.year}年':'';
     return '$prefix${d.month}月${d.day}日 星期${['一','二','三','四','五','六','日'][d.weekday-1]}';
   }
-  String _dayTotals(CashFlow f)=>[if(f.income>0)'收入 ¥${displayTotal(context,f.income)}',if(f.expense>0)'支出 ¥${displayTotal(context,f.expense)}'].join('  ');
+  String _dayTotals(CashFlow f)=>[if(f.income>0)'收入 ${currencyMark(context)}${displayTotal(context,f.income)}',if(f.expense>0)'支出 ${currencyMark(context)}${displayTotal(context,f.expense)}'].join('  ');
 }
 
 class RecordMonthDialog extends StatefulWidget{
@@ -181,8 +181,8 @@ class _OtherPaneState extends State<OtherPane>{
     if(!overall&&cats.isEmpty){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('所有支出分类都已经设置预算')));return;
     }
-    final result=await showDialog<(String,int)>(context:context,builder:(context)=>BudgetDialog(category:overall?'':(category??cats.first),
-      categories:cats.toList(),cents:cents,overall:overall,annual:isAnnual,icon:(c)=>iconFor(c,widget.data.icon('expense',c))));
+    final result=await showDialog<(String,int)>(context:context,builder:(context)=>CurrencyScope(code:widget.data.baseCurrency,child:BudgetDialog(category:overall?'':(category??cats.first),
+      categories:cats.toList(),cents:cents,overall:overall,annual:isAnnual,icon:(c)=>iconFor(c,widget.data.icon('expense',c)))));
     if(result==null||!mounted)return;
     if(isAnnual){await widget.onSaveAnnual(AnnualBudget(selectedYear,result.$1,result.$2));}
     else{await widget.onSave(LedgerBudget(selectedMonth,result.$1,result.$2));}
@@ -246,7 +246,7 @@ class _BudgetDialogState extends State<BudgetDialog>{
       if(!widget.overall&&widget.cents==null)CategoryGridChoice(key:const ValueKey('budget-category-filter'),value:category,values:widget.categories,label:(v)=>v,icon:widget.icon,onChange:(v)=>setState(()=>category=v)),
       if(!widget.overall&&widget.cents!=null)Text(category),
       TextField(controller:amount,autofocus:widget.overall||widget.cents!=null,keyboardType:const TextInputType.numberWithOptions(decimal:true),
-        decoration:InputDecoration(labelText:'预算金额',prefixText:'¥ ',errorText:error)),
+        decoration:InputDecoration(labelText:'预算金额',prefixText:currencyMark(context),errorText:error)),
     ]),actions:[
       TextButton(onPressed:()=>Navigator.pop(context),child:const Text('取消')),
       FilledButton(onPressed:(){
@@ -273,16 +273,16 @@ class BudgetCard extends StatelessWidget {
         IconButton(tooltip:'删除预算',onPressed:onDelete,icon:const Icon(Icons.delete_outline,size:19)),
       ]),
       if(category.isEmpty)...[
-        Text(remaining<0?'超支 ¥${displayTotal(context,-remaining)}':'剩余 ¥${displayTotal(context,remaining)}',key:const ValueKey('overall-budget-difference'),
+        Text(remaining<0?'超支 ${currencyMark(context)}${displayTotal(context,-remaining)}':'剩余 ${currencyMark(context)}${displayTotal(context,remaining)}',key:const ValueKey('overall-budget-difference'),
           style:TextStyle(color:color,fontSize:23,fontWeight:FontWeight.w700)),
         const SizedBox(height:8),
       ],
-      Text('已用 ¥${displayTotal(context,spent)} / ¥${displayTotal(context,cents)}',style:const TextStyle()),
+      Text('已用 ${currencyMark(context)}${displayTotal(context,spent)} / ${currencyMark(context)}${displayTotal(context,cents)}',style:const TextStyle()),
       const SizedBox(height:9),
       ClipRRect(borderRadius:BorderRadius.circular(5),child:LinearProgressIndicator(minHeight:8,value:(spent/cents).clamp(0.0,1.0).toDouble(),color:color,backgroundColor:Theme.of(context).colorScheme.surfaceContainerHighest)),
       if(category.isNotEmpty)...[
         const SizedBox(height:8),
-        Text(remaining<0?'超支 ¥${displayTotal(context,-remaining)}':'剩余 ¥${displayTotal(context,remaining)}',style:TextStyle(color:color,fontWeight:FontWeight.w700)),
+        Text(remaining<0?'超支 ${currencyMark(context)}${displayTotal(context,-remaining)}':'剩余 ${currencyMark(context)}${displayTotal(context,remaining)}',style:TextStyle(color:color,fontWeight:FontWeight.w700)),
       ],
     ]);
   }
@@ -299,7 +299,7 @@ class TrendBars extends StatelessWidget {
       if(maxValue>0)...[
         const SizedBox(height:10),
         Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
-          for(var i=0;i<values.length;i++)Expanded(child:Tooltip(message:'${values[i].key} · ¥${displayTotal(context,values[i].value)}',child:Column(children:[
+          for(var i=0;i<values.length;i++)Expanded(child:Tooltip(message:'${values[i].key} · ${currencyMark(context)}${displayTotal(context,values[i].value)}',child:Column(children:[
             SizedBox(height:86,child:Align(alignment:Alignment.bottomCenter,child:Container(
               margin:const EdgeInsets.symmetric(horizontal:2),height:values[i].value==0?2:8+78*values[i].value/maxValue,
               decoration:BoxDecoration(color:values[i].value==0?Theme.of(context).colorScheme.surfaceContainerHighest:Theme.of(context).colorScheme.primary,borderRadius:BorderRadius.circular(4))))),

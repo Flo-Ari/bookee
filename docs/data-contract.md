@@ -85,3 +85,8 @@
 - `cloud_providers_v1` 是本机偏好中的 JSON 服务商枚举列表，旧 `cloud` 单选值兼容读取；独立启用多个目标，备份/恢复每次明确选一个。关闭目标不删除其历史备份。
 - `cloud_last_<provider>` 仅记录本机最近操作时间和状态。Google Drive/OneDrive 由云盘应用处理账号及上传，转交不等于远端完成；Cloudflare 由 HTTP 状态确认。
 - 不改变 SQLite 账本或 Excel 字段，不备份云端授权和设备偏好。Android 恢复仅接受所选云盘的文档提供者；若云盘不提供系统文件入口，可在云盘内下载文件后使用文件迁移。
+
+### 基础货币与换算（0.1.19）
+- 账本增加 `baseCurrency`（本地 library JSON 中 `currency`），缺省 CNY。每个账本独立；只有无明细、历史金额、预算、定时规则及非零资产/负债的账本允许修改币种。
+- 金额继续使用整数百分之一基础货币单位，最多两位小数（含 JPY、USDT、USDC）；非人民币账本 Excel v7 使用 `amount_base` / `assets_base` / `liabilities_base` 表头及 Library currency 行。纯人民币仍导出原 v5/v6；读取旧版一律为 CNY，不更改旧金额含义。
+- 换算仅在用户点击获取报价时请求 Coinbase USD 报价表；客户端交叉汇率并按目标百分之一单位四舍五入，之后用户确认应用到普通金额输入。只保存确认后的基础货币金额，不发送账本信息及金额，不默认稳定币等于美元，不使用失败报价。
