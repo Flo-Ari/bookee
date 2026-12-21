@@ -89,7 +89,7 @@ class CompactChoice<T> extends StatelessWidget {
           textDirection:Directionality.of(anchor),textScaler:scaler)..layout();
         final width=painter.width;painter.dispose();return width;
       }
-      double iconSpace(T v)=>icon?.call(v)==null?0:26;
+      double iconSpace(T v)=>(icon?.call(v)==null?0:26)+20;
       final available=max(48.0,overlay.size.width-24);
       final needed=values.fold<double>(0,(w,v)=>max(w,textWidth(v)+iconSpace(v)));
       final width=(needed+24).clamp(min(72.0,available),available).toDouble();
@@ -103,20 +103,33 @@ class CompactChoice<T> extends StatelessWidget {
       final padding=MediaQuery.paddingOf(anchor);
       final below=overlay.size.height-p.dy-padding.bottom-12;
       final above=p.dy-box.size.height-6-padding.top-12;
-      final room=below>=min(height,120.0)?below:max(below,above);
+      final openBelow=below>=min(height,120.0)||below>=above;
+      final room=openBelow?below:above;
       final cap=min(maxMenuHeight,max(48.0,room));
+      final menuHeight=min(height,cap);
       final left=(p.dx+(box.size.width-width)/2).clamp(12.0,max(12.0,overlay.size.width-width-12)).toDouble();
-      final picked=await showMenu<T>(context:anchor,
-        position:RelativeRect.fromLTRB(left,p.dy,overlay.size.width-left-width,overlay.size.height-p.dy),
-        menuPadding:const EdgeInsets.symmetric(vertical:4),
-        constraints:BoxConstraints(minWidth:width,maxWidth:width,maxHeight:min(height,cap)),
-        items:[
-          for(final v in values)PopupMenuItem<T>(value:v,height:itemHeight(v),padding:const EdgeInsets.symmetric(horizontal:12),
-            child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-              if(icon?.call(v)!=null)...[Icon(icon!(v),size:18),const SizedBox(width:8)],
-              Flexible(child:Text(label(v),style:style,textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis)),
-            ]))
-        ]);
+      final top=(openBelow?p.dy:p.dy-box.size.height-12-menuHeight)
+        .clamp(padding.top+6,max(padding.top+6,overlay.size.height-padding.bottom-menuHeight-6)).toDouble();
+      final picked=await showGeneralDialog<T>(context:anchor,
+        barrierDismissible:true,barrierLabel:MaterialLocalizations.of(anchor).modalBarrierDismissLabel,
+        barrierColor:const Color(0x22000000),transitionDuration:const Duration(milliseconds:140),
+        pageBuilder:(route,_,__)=>Theme(data:bookeeTheme(Brightness.dark),
+          child:Stack(children:[Positioned(left:left,top:top,width:width,height:menuHeight,
+            child:GlassPanel(key:const ValueKey('glass-choice-menu'),radius:18,elevated:true,
+              child:ListView(padding:const EdgeInsets.symmetric(vertical:4),children:[
+                for(final v in values)Semantics(selected:v==value,button:true,
+                  child:InkWell(onTap:()=>Navigator.pop(route,v),
+                    child:Container(height:itemHeight(v),padding:const EdgeInsets.symmetric(horizontal:12),
+                      color:v==value?Colors.white.withValues(alpha:.12):Colors.transparent,
+                      child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+                        if(icon?.call(v)!=null)...[Icon(icon!(v),size:18,color:Colors.white),const SizedBox(width:8)],
+                        Flexible(child:Text(label(v),style:style.copyWith(color:Colors.white),
+                          textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis)),
+                        const SizedBox(width:4),
+                        Icon(Icons.check,size:16,color:v==value?Colors.white:Colors.transparent),
+                      ])))),
+              ]))),
+          ])));
       if(picked!=null&&anchor.mounted)onChange(picked);
     },child:Row(mainAxisSize:MainAxisSize.min,mainAxisAlignment:MainAxisAlignment.center,children:[
       if(icon?.call(value)!=null)...[Icon(icon!(value),size:18),const SizedBox(width:6)],
@@ -136,7 +149,7 @@ class CategoryGridChoice extends StatelessWidget {
     style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:10)),
     onPressed:()async{
       FocusScope.of(context).unfocus();
-      final picked=await showModalBottomSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,
+      final picked=await showGlassSheet<String>(context:context,isScrollControlled:true,showDragHandle:true,
         builder:(sheet){
           final scheme=Theme.of(sheet).colorScheme;
           return SafeArea(child:LayoutBuilder(builder:(context,box){

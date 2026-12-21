@@ -53,9 +53,9 @@ jobs:
           grep -F "application-label:'小书记账'" "$RUNNER_TEMP/apk-badging.txt"
           grep -F "launchable-activity:" "$RUNNER_TEMP/apk-badging.txt" | grep -F "label='小书记账'"
           "$AAPT" dump resources build/app/outputs/flutter-apk/app-debug.apk > "$RUNNER_TEMP/apk-resources.txt"
-          grep -F "bookee_icon_foreground_glass18" "$RUNNER_TEMP/apk-resources.txt"
-          grep -F "bookee_icon_background_glass18" "$RUNNER_TEMP/apk-resources.txt"
-          grep -F "mipmap/ic_launcher_glass18_round" "$RUNNER_TEMP/apk-resources.txt"
+          grep -F "bookee_icon_foreground_glass20" "$RUNNER_TEMP/apk-resources.txt"
+          grep -F "bookee_icon_background_glass20" "$RUNNER_TEMP/apk-resources.txt"
+          grep -F "mipmap/ic_launcher_glass20_round" "$RUNNER_TEMP/apk-resources.txt"
           python3 tools/verify_launcher_icon.py build/app/outputs/flutter-apk/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -192,7 +192,7 @@ jobs:
           "$AAPT" dump badging release/bookee.apk > "$RUNNER_TEMP/release-badging.txt"
           grep -F "application-label:'小书记账'" "$RUNNER_TEMP/release-badging.txt"
           "$AAPT" dump resources release/bookee.apk > "$RUNNER_TEMP/release-resources.txt"
-          grep -F "mipmap/ic_launcher_glass18_round" "$RUNNER_TEMP/release-resources.txt"
+          grep -F "mipmap/ic_launcher_glass20_round" "$RUNNER_TEMP/release-resources.txt"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           # Preserve verification output for diagnosis; never print signing secrets.
           test -x "$APKSIGNER"

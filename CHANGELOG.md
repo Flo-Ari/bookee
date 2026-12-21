@@ -127,3 +127,9 @@
 - 备份导航改名设置；每个空白账本可选择基础货币，已有金额避免重新标币。
 - 记账键盘加入实时参考汇率换算，支持常见法币及 USDT/USDC，显示报价来源和获取时间。
 - 新增含外币账本的 XLSX v7 货币字段，保留旧人民币备份及整数金额兼容。
+
+## v0.1.20
+- Fixed source-currency selection with an explicit scrollable list, including USDT/USDC; changing source clears the previous quote.
+- Regular frosted-glass navigation, panels and overlays; white labels and high-contrast edges on charcoal floating menus, adaptive text on page surfaces.
+- Restored the exact approved v0.1.17 launcher artwork and invalidated launcher resource cache with new Android resource names.
+- No ledger schema or data changes.

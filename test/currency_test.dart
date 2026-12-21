@@ -68,4 +68,54 @@ void main(){
     await tester.tap(find.text('应用金额'));await tester.pumpAndSettle();
     expect(applied,72000);
   });
+  for(final brightness in Brightness.values){
+    testWidgets('source currency picker is actionable and clears stale quote in ${brightness.name}',(tester)async{
+      await tester.binding.setSurfaceSize(const Size(360,640));
+      addTearDown(()=>tester.binding.setSurfaceSize(null));
+      int? applied;
+      final requested=<String>[];
+      await tester.pumpWidget(MaterialApp(theme:bookeeTheme(brightness),home:Builder(builder:(context)=>Scaffold(body:TextButton(
+        onPressed:()async{applied=await showGlassDialog<int>(context:context,builder:(_)=>CurrencyConversionDialog(target:'CNY',cents:10000,
+          fetchQuote:(from,to)async{requested.add(from);return ExchangeQuote.fromUsd(quoteData,from,to,DateTime(2026,12,21));}));},
+        child:const Text('open'))))));
+      await tester.tap(find.text('open'));await tester.pumpAndSettle();
+      await tester.tap(find.text('获取最新汇率'));await tester.pumpAndSettle();
+      expect(requested,['USD']);
+      await tester.tap(find.byKey(const ValueKey('choose-source-currency')));await tester.pumpAndSettle();
+      expect(find.text('选择原币种'),findsOneWidget);
+      expect(find.byKey(const ValueKey('currency-option-CNY')),findsNothing);
+      final list=find.descendant(of:find.byKey(const ValueKey('currency-picker-list')),matching:find.byType(Scrollable));
+      final option=find.byKey(const ValueKey('currency-option-USDT'));
+      await tester.scrollUntilVisible(option,160,scrollable:list);
+      await tester.tap(option);await tester.pumpAndSettle();
+      expect(find.text('USDT · 泰达币'),findsOneWidget);
+      expect(find.text('¥720.00'),findsNothing);
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('apply-conversion'))).onPressed,isNull);
+      await tester.tap(find.text('获取最新汇率'));await tester.pumpAndSettle();
+      expect(requested,['USD','USDT']);
+      expect(find.text('¥734.69'),findsOneWidget);
+      await tester.tap(find.text('应用金额'));await tester.pumpAndSettle();
+      expect(applied,73469);expect(tester.takeException(),isNull);
+    });
+    testWidgets('regular glass menu is readable and selectable in ${brightness.name}',(tester)async{
+      await tester.binding.setSurfaceSize(const Size(360,640));
+      addTearDown(()=>tester.binding.setSurfaceSize(null));
+      var value='A';
+      await tester.pumpWidget(MaterialApp(theme:bookeeTheme(brightness),home:Scaffold(body:StatefulBuilder(builder:(context,setState)=>
+        Align(alignment:Alignment.topCenter,child:CompactChoice<String>(value:value,values:const ['A','B','C'],
+          label:(v)=>v,onChange:(v)=>setState(()=>value=v)))))));
+      await tester.tap(find.text('A'));await tester.pumpAndSettle();
+      final menu=find.byKey(const ValueKey('glass-choice-menu'));
+      expect(menu,findsOneWidget);
+      final panel=tester.widget<GlassPanel>(menu);
+      expect(panel.blur,isTrue);expect(panel.elevated,isTrue);
+      final text=find.descendant(of:menu,matching:find.text('B'));
+      expect(tester.widget<Text>(text).style!.color,Colors.white);
+      expect(tester.getSize(menu).width,lessThan(200));
+      await tester.tap(text);await tester.pumpAndSettle();
+      expect(value,'B');expect(menu,findsNothing);
+      expect(tester.takeException(),isNull);
+    });
+  }
+
 }

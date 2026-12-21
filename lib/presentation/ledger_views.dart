@@ -8,7 +8,7 @@ class EntryTile extends StatelessWidget {
   @override Widget build(BuildContext context){
     final scheme=Theme.of(context).colorScheme;
     return InkWell(onTap:onEdit,onLongPress:()async{
-      final picked=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(c)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      final picked=await showGlassSheet<String>(context:context,showDragHandle:true,builder:(c)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
         ListTile(leading:const Icon(Icons.edit_outlined),title:const Text('编辑账单'),onTap:()=>Navigator.pop(c,'edit')),
         ListTile(leading:Icon(Icons.delete_outline,color:scheme.error),title:const Text('删除账单'),onTap:()=>Navigator.pop(c,'delete')),
       ])));
@@ -61,7 +61,7 @@ class _RecordsPaneState extends State<RecordsPane>{
   void reset(){setState((){search.clear();type='';category='';period=LedgerPeriod('月',DateTime.now());searching=false;tag='';});}
   Future<void> pickPeriod()async{
     FocusScope.of(context).unfocus();
-    final selected=await showDialog<DateTime>(context:context,builder:(_)=>RecordMonthDialog(period?.anchor??DateTime.now()));
+    final selected=await showGlassDialog<DateTime>(context:context,builder:(_)=>RecordMonthDialog(period?.anchor??DateTime.now()));
     if(selected!=null&&mounted)setState(()=>period=LedgerPeriod('月',selected));
   }
   Widget summary(CashFlow flow,ColorScheme scheme){
@@ -181,7 +181,7 @@ class _OtherPaneState extends State<OtherPane>{
     if(!overall&&cats.isEmpty){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('所有支出分类都已经设置预算')));return;
     }
-    final result=await showDialog<(String,int)>(context:context,builder:(context)=>CurrencyScope(code:widget.data.baseCurrency,child:BudgetDialog(category:overall?'':(category??cats.first),
+    final result=await showGlassDialog<(String,int)>(context:context,builder:(context)=>CurrencyScope(code:widget.data.baseCurrency,child:BudgetDialog(category:overall?'':(category??cats.first),
       categories:cats.toList(),cents:cents,overall:overall,annual:isAnnual,icon:(c)=>iconFor(c,widget.data.icon('expense',c)))));
     if(result==null||!mounted)return;
     if(isAnnual){await widget.onSaveAnnual(AnnualBudget(selectedYear,result.$1,result.$2));}

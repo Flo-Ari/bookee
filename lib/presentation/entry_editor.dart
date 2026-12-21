@@ -109,7 +109,7 @@ class _EditorState extends State<Editor>{
 
   Future<void> custom([String? old])=>change(()async{
     FocusScope.of(context).unfocus();
-    final result=await showDialog<CategoryEditResult>(context:context,builder:(c)=>CategoryDialog(
+    final result=await showGlassDialog<CategoryEditResult>(context:context,builder:(c)=>CategoryDialog(
       name:old,icon:old==null?'category':data.icon(type,old)??defaultIcon(old),existing:categories));
     if(result==null||!mounted)return;
     if(result.deleted){if(old!=null)await removeCategory(old);return;}
@@ -124,7 +124,7 @@ class _EditorState extends State<Editor>{
     final used=CategoryRules.used(data,type,name);
     String? target;
     if(used){
-      target=await showDialog<String>(context:context,builder:(c)=>SimpleDialog(title:Text('迁移「$name」的数据？'),children:[
+      target=await showGlassDialog<String>(context:context,builder:(c)=>SimpleDialog(title:Text('迁移「$name」的数据？'),children:[
         const Padding(padding:EdgeInsets.fromLTRB(20,0,20,8),child:Text('账单、历史金额和预算将合并到目标分类。')),
         for(final v in choices)SimpleDialogOption(onPressed:()=>Navigator.pop(c,v),
           child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(iconFor(v,data.icon(type,v))),const SizedBox(width:8),Text(v)])),
@@ -132,7 +132,7 @@ class _EditorState extends State<Editor>{
       ]));
       if(target==null)return;
     }else{
-      final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text('删除「$name」？'),actions:[
+      final yes=await showGlassDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text('删除「$name」？'),actions:[
         TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),
         FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('删除'))]));
       if(yes!=true)return;
@@ -235,7 +235,7 @@ class _EditorState extends State<Editor>{
     final cents=amount.validCents;
     if(cents==null){setState(()=>error='先输入需要换算的外币金额');return;}
     FocusScope.of(context).unfocus();
-    final result=await showDialog<int>(context:context,builder:(_)=>CurrencyConversionDialog(target:data.baseCurrency,cents:cents));
+    final result=await showGlassDialog<int>(context:context,builder:(_)=>CurrencyConversionDialog(target:data.baseCurrency,cents:cents));
     if(result!=null&&mounted)setState((){amount=AmountDraft(money(result));replaceInitialAmount=false;error=null;});
   }
 
@@ -284,7 +284,7 @@ class _EditorState extends State<Editor>{
             final store=widget.service.store;
             final suggestions=store is BookStore?await store.suggestedTags():<String>[];
             if(!mounted)return;
-            final picked=await showDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,suggestions));
+            final picked=await showGlassDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,suggestions));
             if(picked!=null&&mounted)setState(()=>tags=picked);
           }),
         ]),

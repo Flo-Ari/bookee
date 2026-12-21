@@ -10,15 +10,30 @@ String currencyMark(BuildContext context)=>currencyPrefix(CurrencyScope.of(conte
 
 class CurrencyPicker extends StatelessWidget{
   final String selected;
-  const CurrencyPicker(this.selected,{super.key});
-  @override Widget build(BuildContext context)=>AlertDialog(
-    title:const Text('选择基础货币'),
-    content:SizedBox(width:300,height:360,child:ListView(children:[
-      for(final code in currencies.keys)ListTile(title:Text(currencyTitle(code)),trailing:code==selected?const Icon(Icons.check):null,
-        onTap:()=>Navigator.pop(context,code)),
-    ])),
-    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('取消'))],
-  );
+  final String? excluded;
+  final String title;
+  const CurrencyPicker(this.selected,{super.key,this.excluded,this.title='选择基础货币'});
+  @override Widget build(BuildContext context){
+    final codes=currencies.keys.where((code)=>code!=excluded).toList();
+    final scheme=Theme.of(context).colorScheme;
+    return AlertDialog(
+      title:Text(title),
+      contentPadding:const EdgeInsets.fromLTRB(12,12,12,0),
+      content:SizedBox(width:300,height:min(360.0,MediaQuery.sizeOf(context).height*.48),
+        child:ListView.separated(key:const ValueKey('currency-picker-list'),itemCount:codes.length,
+          separatorBuilder:(_,_)=>const Divider(height:1),
+          itemBuilder:(context,index){
+            final code=codes[index],active=code==selected;
+            return Semantics(selected:active,button:true,child:ListTile(
+              key:ValueKey('currency-option-$code'),
+              title:Text(currencies[code]!,style:TextStyle(color:scheme.onSurface,fontWeight:active?FontWeight.w600:FontWeight.w400)),
+              leading:SizedBox(width:48,child:Text(code,style:TextStyle(color:scheme.onSurface,fontWeight:FontWeight.w600))),
+              trailing:active?Icon(Icons.check,color:scheme.onSurface):null,
+              onTap:()=>Navigator.pop(context,code)));
+          })),
+      actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('取消'))],
+    );
+  }
 }
 
 typedef QuoteFetcher=Future<ExchangeQuote> Function(String from,String to);
@@ -35,6 +50,13 @@ class _CurrencyConversionDialogState extends State<CurrencyConversionDialog>{
   int? converted;
   bool loading=false;
   String? error;
+  Future<void> chooseSource()async{
+    if(loading)return;
+    final next=await showGlassDialog<String>(context:context,
+      builder:(_)=>CurrencyPicker(source,excluded:widget.target,title:'选择原币种'));
+    if(!mounted||next==null||next==source)return;
+    setState((){source=next;quote=null;converted=null;error=null;});
+  }
   Future<void> fetch()async{
     if(loading)return;
     setState((){loading=true;error=null;quote=null;converted=null;});
@@ -53,10 +75,13 @@ class _CurrencyConversionDialogState extends State<CurrencyConversionDialog>{
         Text('原金额',style:Theme.of(context).textTheme.bodySmall),
         const SizedBox(height:6),
         Text(money(widget.cents),style:Theme.of(context).textTheme.headlineMedium),
-        DropdownButtonFormField<String>(initialValue:source,isExpanded:true,
-          decoration:const InputDecoration(labelText:'来源货币'),
-          items:[for(final c in currencies.keys.where((c)=>c!=widget.target))DropdownMenuItem(value:c,child:Text(currencyTitle(c)))],
-          onChanged:loading?null:(v)=>setState((){source=v!;quote=null;converted=null;error=null;})),
+        const SizedBox(height:8),
+        Text('原币种',style:Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height:4),
+        OutlinedButton(key:const ValueKey('choose-source-currency'),
+          onPressed:loading?null:chooseSource,
+          child:Row(children:[Expanded(child:Text(currencyTitle(source),maxLines:1,overflow:TextOverflow.ellipsis)),
+            const Icon(Icons.unfold_more,size:20)])),
         const SizedBox(height:12),
         Text('记入 ${currencyTitle(widget.target)}'),
         if(converted!=null)Text('${currencyPrefix(widget.target)}${money(converted!)}',style:Theme.of(context).textTheme.headlineSmall),

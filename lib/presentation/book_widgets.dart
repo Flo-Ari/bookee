@@ -113,11 +113,11 @@ class _RecurringPageState extends State<RecurringPage>{
   Future<void> edit([RecurringRule? rule])async{
     if(data==null||busy)return;
     final suggestions=await widget.store.suggestedTags();if(!mounted)return;
-    final next=await showDialog<RecurringRule>(context:context,builder:(_)=>RuleDialog(data!,rule,suggestions:suggestions));
+    final next=await showGlassDialog<RecurringRule>(context:context,builder:(_)=>RuleDialog(data!,rule,suggestions:suggestions));
     if(next!=null)await action(()=>widget.store.saveRule(next));
   }
   Future<void> remove(RecurringRule rule)async{
-    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('删除定时规则？'),content:const Text('已生成的账单将保留。'),actions:[
+    final ok=await showGlassDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('删除定时规则？'),content:const Text('已生成的账单将保留。'),actions:[
       TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),
       FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('删除'))]));
     if(ok==true)await action(()=>widget.store.removeRule(rule.id));
@@ -163,7 +163,7 @@ class _RuleDialogState extends State<RuleDialog>{
       TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:'金额',prefixText:currencyPrefix(widget.data.baseCurrency),errorText:error)),
       const SizedBox(height:8),
       TextField(controller:note,maxLength:200,decoration:const InputDecoration(labelText:'备注',counterText:'')),
-      TextButton.icon(onPressed:()async{final result=await showDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,widget.suggestions));if(result!=null&&mounted)setState(()=>tags=result);},icon:const Icon(Icons.label_outline),label:Text(tags.isEmpty?'添加标签':tags.map((t)=>'#$t').join(' '))),
+      TextButton.icon(onPressed:()async{final result=await showGlassDialog<List<String>>(context:context,builder:(_)=>TagDialog(tags,widget.suggestions));if(result!=null&&mounted)setState(()=>tags=result);},icon:const Icon(Icons.label_outline),label:Text(tags.isEmpty?'添加标签':tags.map((t)=>'#$t').join(' '))),
       OutlinedButton.icon(onPressed:()async{final d=await showDatePicker(context:context,initialDate:first,firstDate:DateTime(1900),lastDate:DateTime(2200,12,31));if(d!=null&&mounted)setState(()=>first=d);},icon:const Icon(Icons.calendar_today_outlined),label:Text('首次 ${dateKey(first)}')),
       Row(children:[const Expanded(child:Text('重复周期')),CompactChoice<String>(value:frequency,values:const ['day','week','month','year'],label:frequencyLabel,onChange:(v)=>setState(()=>frequency=v))]),
     ]))),

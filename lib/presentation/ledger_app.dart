@@ -106,7 +106,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> configureReminder() async {
     final saved=reminderTime.split(':');
     final initial=saved.length==2?TimeOfDay(hour:int.parse(saved.first),minute:int.parse(saved.last)):const TimeOfDay(hour:20,minute:0);
-    final next=await showDialog<String>(context:context,builder:(dialog)=>AlertDialog(
+    final next=await showGlassDialog<String>(context:context,builder:(dialog)=>AlertDialog(
       title:const Text('定时提醒'),
       content:Text(reminderTime.isEmpty?'每天提醒你记账。':'每天 $reminderTime 提醒记账。'),
       actions:[
@@ -141,7 +141,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     finally{if(mounted)setState((){busy=false;updateProgress=null;});}
   }
   Future<bool> confirm(String title,String description) async =>
-    await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(title),content:Text(description),
+    await showGlassDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(title),content:Text(description),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),
       FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('确认'))]))??false;
   Future<void> edit([LedgerEntry? initial,DateTime? date]) async {
@@ -242,7 +242,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await action(()async{
       final (url,token)=await CloudBackup.config();
       if(!mounted)return;
-      final config=await showDialog<(String,String)>(context:context,builder:(c)=>CloudConfigDialog(url,token));
+      final config=await showGlassDialog<(String,String)>(context:context,builder:(c)=>CloudConfigDialog(url,token));
       if(config==null)return;
       await CloudBackup.configure(config.$1,config.$2);
       cloudSelectionRevision++;
@@ -399,7 +399,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> editAssets() async {
-    final next=await showDialog<AssetTotals>(context:context,builder:(_)=>CurrencyScope(code:data?.baseCurrency??'CNY',child:AssetTotalsDialog(assetTotals)));
+    final next=await showGlassDialog<AssetTotals>(context:context,builder:(_)=>CurrencyScope(code:data?.baseCurrency??'CNY',child:AssetTotalsDialog(assetTotals)));
     if(next==null||!mounted)return;
     await action(()async{
       await LedgerService(widget.db).saveAssetTotals(next);
@@ -514,7 +514,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }catch(_){notice('未能打开，请手动打开对应应用');}
   }
   Future<void> renewalGuide()async{
-    await showDialog<void>(context:context,builder:(dialog)=>AlertDialog(
+    await showGlassDialog<void>(context:context,builder:(dialog)=>AlertDialog(
       title:const Text('续签与更新'),
       content:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
         const Text('每日自动续签',style:TextStyle(fontWeight:FontWeight.w700)),
@@ -538,19 +538,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Future<void> manageBooks()async{
     if(data==null||busy)return;
-    final selected=await showModalBottomSheet<String>(context:context,showDragHandle:true,isScrollControlled:true,
+    final selected=await showGlassSheet<String>(context:context,showDragHandle:true,isScrollControlled:true,
       builder:(sheet)=>SafeArea(child:BookPicker(books,widget.db.active,onName:(b)=>Navigator.pop(sheet,'rename:${b.id}'),onDelete:(b)=>Navigator.pop(sheet,'delete:${b.id}'))));
     if(selected==null||!mounted)return;
     if(selected=='create'||selected.startsWith('rename:')){
       final id=selected=='create'?null:selected.substring(7);
       BookTemplate? template;
       if(id==null){
-        template=await showModalBottomSheet<BookTemplate>(context:context,showDragHandle:true,isScrollControlled:true,
+        template=await showGlassSheet<BookTemplate>(context:context,showDragHandle:true,isScrollControlled:true,
           builder:(_)=>const SafeArea(child:BookTemplatePicker()));
         if(template==null||!mounted)return;
       }
       final existing=id==null?null:books.firstWhere((b)=>b.id==id).name;
-      final name=await showDialog<String>(context:context,builder:(_)=>BookNameDialog(existing,
+      final name=await showGlassDialog<String>(context:context,builder:(_)=>BookNameDialog(existing,
         suggested:template?.id=='custom'?null:template?.name));
 
       if(name==null)return;
@@ -574,7 +574,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final snapshot=data;
     if(snapshot==null||busy)return;
     if(snapshot.hasMoneyData){notice('已有金额数据，不能更改基础货币。请新建账本后设置。');return;}
-    final selected=await showDialog<String>(context:context,builder:(_)=>CurrencyPicker(snapshot.baseCurrency));
+    final selected=await showGlassDialog<String>(context:context,builder:(_)=>CurrencyPicker(snapshot.baseCurrency));
     if(selected==null||selected==snapshot.baseCurrency||!mounted)return;
     await action(()async{await widget.db.setBaseCurrency(selected);await _load();});
   }
