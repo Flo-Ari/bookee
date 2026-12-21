@@ -23,6 +23,8 @@ import 'package:bookee/domain/ledger_store.dart';
 import 'package:bookee/domain/models.dart';
 import 'package:bookee/infrastructure/workbook.dart';
 import 'package:bookee/infrastructure/cloud.dart';
+import 'package:bookee/domain/cloud_selection.dart';
+import 'package:bookee/infrastructure/drive_backup.dart';
 import 'package:bookee/infrastructure/updater.dart';
 
 part 'ledger_views.dart';
@@ -72,7 +74,7 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<LedgerBook> books=[];
   String get bookName=>books.where((b)=>b.id==widget.db.active).firstOrNull?.name??'默认账本';
-  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&!busy)_load();}
+  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&!busy){_load();loadCloudSettings();}}
   @override void dispose(){WidgetsBinding.instance.removeObserver(this);super.dispose();}
   Future<void> initializeBooks()async{try{await widget.db.initialize();await _load();}catch(e){if(mounted)setState(()=>error=e.toString());}}
   LedgerSnapshot? data;
@@ -117,7 +119,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await action(()async{await reminder.enable(time.hour,time.minute);await widget.db.setPreference('daily_reminder',value);if(mounted)setState(()=>reminderTime=value);});
   }
   String? error;
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);period=LedgerPeriod('年',DateTime.now());initializeBooks();loadUpdateCache();widget.db.preference('cloud').then((v){if(mounted&&v!=null)setState(()=>cloudProvider=v);});widget.db.preference('entry_sound').then((v){if(mounted&&v!=null)setState(()=>soundEnabled=v!='off');});widget.db.preference('hide_totals').then((v){if(mounted&&v!=null)setState(()=>hideTotals=v=='on');});widget.db.preference('daily_reminder').then((v){if(mounted&&v!=null&&RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(v))setState(()=>reminderTime=v);});}
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);period=LedgerPeriod('年',DateTime.now());initializeBooks();loadUpdateCache();loadCloudSettings();widget.db.preference('entry_sound').then((v){if(mounted&&v!=null)setState(()=>soundEnabled=v!='off');});widget.db.preference('hide_totals').then((v){if(mounted&&v!=null)setState(()=>hideTotals=v=='on');});widget.db.preference('daily_reminder').then((v){if(mounted&&v!=null&&RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(v))setState(()=>reminderTime=v);});}
   Future<void> _load() async {
     try {
       await widget.db.catchUp(DateTime.now());
@@ -171,43 +173,117 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final picked=await selector.openFile(acceptedTypeGroups:const [selector.XTypeGroup(
       label:'Excel',extensions:['xlsx'],uniformTypeIdentifiers:['org.openxmlformats.spreadsheetml.sheet'],mimeTypes:['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])]);
     if(picked==null)return;
-    await restore(await picked.readAsBytes());
+    await restore(await CloudBackup.readBackupBytes(picked.openRead(),contentLength:await picked.length()));
   });
-  String cloudProvider='Cloudflare';
-  Future<void> configureCloud() async {
-    final picked=await showDialog<String>(context:context,builder:(c)=>SimpleDialog(title:const Text('配置云'),children:[
-      for(final provider in ['Cloudflare','Google Drive','OneDrive'])SimpleDialogOption(onPressed:()=>Navigator.pop(c,provider),
-        child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(provider=='Cloudflare'?Icons.cloud_outlined:Icons.folder_outlined),const SizedBox(width:10),Text(provider)]))
-    ]));
-    if(picked==null||!mounted)return;
-    await action(()async{
-      if(picked=='Cloudflare'){
-        final (url,token)=await CloudBackup.config();
-        if(!mounted)return;
-        final config=await showDialog<(String,String)>(context:context,builder:(c)=>CloudConfigDialog(url,token));
-        if(config==null)return;
-        await CloudBackup.configure(config.$1,config.$2);
+  CloudSelection cloudSelection=CloudSelection([]);
+  bool cloudConfigured=false,cloudLoaded=false;
+  final cloudAvailable=<BackupProvider,bool>{};
+  final cloudActivity=<BackupProvider,String>{};
+  bool get androidCloud=>!kIsWeb&&defaultTargetPlatform==TargetPlatform.android;
+  Future<void> loadCloudSettings()async{
+    if(kIsWeb)return;
+    var configured=false;
+    try{final (url,token)=await CloudBackup.config();configured=url.isNotEmpty&&token.isNotEmpty;}catch(_){/* no secure store in preview */}
+    try{
+      final selection=CloudSelection.read(await widget.db.preference(CloudSelection.key),
+        legacy:await widget.db.preference('cloud'),configured:configured);
+      final activity=<BackupProvider,String>{};
+      final available=<BackupProvider,bool>{};
+      for(final p in BackupProvider.values){
+        final last=await widget.db.preference('cloud_last_${p.name}');
+        if(last!=null)activity[p]=last;
+        if(p.isDrive&&androidCloud){try{available[p]=await DriveBackup.available(p);}catch(_){available[p]=false;}}
       }
-      await widget.db.setPreference('cloud',picked);
-      if(mounted)setState(()=>cloudProvider=picked);
+      if(mounted)setState((){cloudSelection=selection;cloudConfigured=configured;cloudLoaded=true;
+        cloudActivity..clear()..addAll(activity);cloudAvailable..clear()..addAll(available);});
+    }catch(_){if(mounted)setState(()=>cloudLoaded=true);}
+  }
+  Future<void> enableCloud(BackupProvider p,bool enabled)=>action(()async{
+    final selection=cloudSelection.toggle(p,enabled);
+    await widget.db.setPreference(CloudSelection.key,selection.encode());
+    if(mounted)setState(()=>cloudSelection=selection);
+  });
+  Future<void> configureCloudflare()async{
+    await action(()async{
+      final (url,token)=await CloudBackup.config();
+      if(!mounted)return;
+      final config=await showDialog<(String,String)>(context:context,builder:(c)=>CloudConfigDialog(url,token));
+      if(config==null)return;
+      await CloudBackup.configure(config.$1,config.$2);
+      if(mounted)setState(()=>cloudConfigured=true);
     });
   }
-  Future<void> uploadCloud()async{
-    if(!await confirm('备份到 $cloudProvider？','账本含私人数据，请选择自己的私有云空间。'))return;
+  Future<void> openDrive(BackupProvider p)=>action(()async{
+    if(androidCloud){await DriveBackup.open(p);}
+    else{
+      final url=Uri.parse(p==BackupProvider.googleDrive?'https://drive.google.com/drive/my-drive':'https://onedrive.live.com/');
+      if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw StateError('无法打开${p.label}');
+    }
+  });
+  Future<void> recordCloudActivity(BackupProvider p,String status)async{
+    final now=DateTime.now();
+    final stamp='${now.year}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')} ${now.hour.toString().padLeft(2,'0')}:${now.minute.toString().padLeft(2,'0')}';
+    final value='$status · $stamp';
+    if(mounted)setState(()=>cloudActivity[p]=value);
+    try{await widget.db.setPreference('cloud_last_${p.name}',value);}catch(_){/* status only */}
+  }
+  Future<void> uploadCloud(BackupProvider p)async{
+    if(!cloudSelection.enabled.contains(p)||busy)return;
+    if(!await confirm('备份到 ${p.label}？',p.isDrive?
+      (androidCloud?'将完整账本交给${p.label}，请在云盘界面选择账号、确认上传。':'请在系统分享菜单中选择${p.label}，再确认账号及上传。'):
+      '将完整账本上传至你配置的私有云。'))return;
     await action(()async{
       final bytes=LedgerWorkbook.encode(await widget.db.fullSnapshot());
-      if(cloudProvider=='Cloudflare'){await CloudBackup.upload(bytes);notice('云端备份成功');}
-      else if(AppUpdater.isIOS){
-        final name='bookee_${DateTime.now().millisecondsSinceEpoch}.xlsx';
+      if(bytes.isEmpty||bytes.length>DriveBackup.maxSize)throw StateError('备份文件为空或超过20 MB');
+      if(p==BackupProvider.cloudflare){
+        await CloudBackup.upload(bytes);
+        await recordCloudActivity(p,'上传成功');notice('${p.label} 上传成功');
+      }else if(androidCloud){
+        final name='bookee-${DateTime.now().millisecondsSinceEpoch}.xlsx';
+        await DriveBackup.send(p,bytes,name);
+        await recordCloudActivity(p,'已转交，上传待确认');
+        notice('请在${p.label}中确认账号及上传结果');
+      }else if(AppUpdater.isIOS){
+        final name='bookee-${DateTime.now().millisecondsSinceEpoch}.xlsx';
         final result=await Share.shareXFiles([XFile.fromData(bytes,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name:name)],
           fileNameOverrides:[name],sharePositionOrigin:shareOrigin);
-        if(result.status==ShareResultStatus.success)notice('已提交分享，请在所选云盘确认备份文件');
-      }else {
-        final saved=await const MethodChannel('pocket_ledger/installer').invokeMethod<bool>('saveWorkbook',
-          {'bytes':bytes,'name':'bookee_${DateTime.now().millisecondsSinceEpoch}.xlsx'});
-        if(saved==true)notice('已保存备份');
-      }
+        if(result.status!=ShareResultStatus.dismissed){
+          await recordCloudActivity(p,'已分享，目标及上传待确认');
+          notice('请在${p.label}确认备份文件');
+        }
+      }else{throw UnsupportedError('当前平台不支持云盘备份');}
     });
+  }
+  Future<void> restoreCloud(BackupProvider p)async{
+    if(!cloudSelection.enabled.contains(p)||busy)return;
+    if(p==BackupProvider.cloudflare){await action(()async{await restore(await CloudBackup.download());});return;}
+    if(!await confirm('从 ${p.label} 恢复？',androidCloud?
+      '在文件选择器侧栏进入${p.label}，选择备份文件。不会接受本机或其他云盘文件。':
+      '在「文件」中选择${p.label}中的备份文件；系统不提供来源验证，请自行核对。'))return;
+    if(androidCloud){await action(()async{final bytes=await DriveBackup.read(p);if(bytes!=null)await restore(bytes);});}
+    else if(AppUpdater.isIOS){await importWorkbook();}
+  }
+  Widget cloudProviderRow(BackupProvider p){
+    final enabled=cloudSelection.enabled.contains(p);
+    final canUse=p.isDrive?(!androidCloud||cloudAvailable[p]==true):cloudConfigured;
+    final status=p.isDrive?
+      (androidCloud?(canUse?'云盘已安装 · 账号在云盘中选择':'未安装云盘应用'):'账号及授权由云盘管理'):
+      (cloudConfigured?'已配置连接':'未配置连接');
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      SwitchListTile(key:ValueKey('cloud-provider-${p.name}'),contentPadding:EdgeInsets.zero,
+        secondary:Icon(p.isDrive?Icons.cloud_outlined:Icons.dns_outlined),
+        title:Text(p.label),subtitle:Text(status),value:enabled,
+        onChanged:busy||!cloudLoaded?null:(v)=>enableCloud(p,v)),
+      if(enabled)...[
+        if(cloudActivity[p]!=null)Padding(padding:const EdgeInsets.only(left:4,bottom:4),
+          child:Text(cloudActivity[p]!,style:Theme.of(context).textTheme.bodySmall)),
+        Wrap(spacing:4,runSpacing:0,children:[
+          TextButton(onPressed:busy?null:(p.isDrive?()=>openDrive(p):configureCloudflare),child:Text(p.isDrive?'打开云盘':'配置连接')),
+          TextButton(onPressed:busy||!canUse?null:()=>uploadCloud(p),child:const Text('备份')),
+          TextButton(onPressed:busy||!canUse?null:()=>restoreCloud(p),child:const Text('恢复')),
+        ]),
+      ],
+    ]);
   }
   UpdateManifest? cachedUpdate;
   Future<void> loadUpdateCache()async{
@@ -455,7 +531,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Widget settingsGroup(List<Widget> children)=>GlassPanel(padding:const EdgeInsets.fromLTRB(14,12,14,6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children));
-  Widget settings()=>ListView(padding:const EdgeInsets.fromLTRB(18,10,18,30),children:[
+  Widget settings()=>ListView(key:const ValueKey('settings-list'),padding:const EdgeInsets.fromLTRB(18,10,18,30),children:[
     settingsGroup([const Text('外观',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.brightness_6_outlined),title:const Text('主题'),
       trailing:CompactChoice<ThemeMode>(value:widget.mode,values:ThemeMode.values,
@@ -474,9 +550,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     item(Icons.file_download_outlined,'导入数据',importWorkbook),]),
     if(!kIsWeb)...[
       const SizedBox(height:12),settingsGroup([const Text('云备份',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
-      item(Icons.settings_outlined,'配置云',configureCloud),
-      item(Icons.cloud_upload_outlined,'手动备份',uploadCloud),
-      item(Icons.cloud_download_outlined,'恢复云备份',()=>cloudProvider=='Cloudflare'?action(()async{await restore(await CloudBackup.download());}):importWorkbook()),]),
+      Text(cloudLoaded?(cloudSelection.enabled.isEmpty?'未启用云备份':'已启用：${BackupProvider.values.where(cloudSelection.enabled.contains).map((p)=>p.label).join('、')}'):'正在读取配置',
+        style:Theme.of(context).textTheme.bodySmall),
+      for(final p in BackupProvider.values)cloudProviderRow(p),]),
       const SizedBox(height:12),settingsGroup([
       FutureBuilder<String>(future:AppUpdater.installedVersion(),builder:(c,s)=>Text('应用版本 ${s.data??''}',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold))),
       item(Icons.system_update_alt,'检查更新',checkUpdate),

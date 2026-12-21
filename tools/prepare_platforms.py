@@ -54,6 +54,14 @@ for name in ['INTERNET','REQUEST_INSTALL_PACKAGES','POST_NOTIFICATIONS','RECEIVE
         permissions.append(f'<uses-permission android:name="android.permission.{name}" />')
 if permissions:
     source=source.replace('<application','\n    '.join(permissions)+'\n    <application',1)
+# Android 11+ package visibility: only the two explicit cloud apps.
+for package in ('com.google.android.apps.docs','com.microsoft.skydrive'):
+    entry=f'<package android:name="{package}" />'
+    if entry not in source:
+        if '<queries>' in source:
+            source=source.replace('<queries>','<queries>\n        '+entry,1)
+        else:
+            source=source.replace('</manifest>','<queries>'+entry+'</queries>\n</manifest>',1)
 if 'updatefiles' not in source:
     provider='''<provider
             android:name="androidx.core.content.FileProvider"

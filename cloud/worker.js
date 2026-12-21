@@ -34,7 +34,7 @@ async function asset(env,id){
   return r;
 }
 async function manifest(env,rel) {
-  const meta=rel.assets.find(a=>a.name==='update.json');
+  const meta=rel.assets.find(a=>a.name==='android-update.json')??rel.assets.find(a=>a.name==='update.json');
   if(!meta||meta.size>32768)throw new Error('release lacks update manifest');
   const r=await asset(env,meta.id);
   if(!r.ok)throw new Error('manifest download failed');

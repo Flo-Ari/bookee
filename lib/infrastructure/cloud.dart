@@ -24,19 +24,35 @@ class CloudBackup {
     return (Uri.parse('$url/backup'),token);
   }
   static Future<void> upload(Uint8List bytes) async {
-    if(bytes.length>_maxSize) throw StateError('备份超过20 MB');
+    if(bytes.isEmpty||bytes.length>_maxSize)throw StateError('备份文件为空或超过20 MB');
     final (url,token)=await _request();
-    final response=await http.put(url,headers:{
-      'Authorization':'Bearer $token',
-      'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    },body:bytes).timeout(const Duration(seconds:45));
-    if(response.statusCode!=201) throw StateError('上传失败（HTTP ${response.statusCode}）');
+    final client=http.Client();
+    try{
+      final request=http.Request('PUT',url)..followRedirects=false
+        ..headers.addAll({'Authorization':'Bearer $token','Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+        ..bodyBytes=bytes;
+      final response=await client.send(request).timeout(const Duration(seconds:45));
+      if(response.statusCode!=201)throw StateError('上传失败（HTTP ${response.statusCode}）');
+    }finally{client.close();}
   }
   static Future<Uint8List> download() async {
     final (url,token)=await _request();
-    final response=await http.get(url,headers:{'Authorization':'Bearer $token'}).timeout(const Duration(seconds:45));
-    if(response.statusCode!=200) throw StateError('下载失败（HTTP ${response.statusCode}）');
-    if(response.bodyBytes.length>_maxSize) throw StateError('备份超过20 MB');
-    return response.bodyBytes;
+    final client=http.Client();
+    try{
+      final request=http.Request('GET',url)..followRedirects=false..headers['Authorization']='Bearer $token';
+      final response=await client.send(request).timeout(const Duration(seconds:45));
+      if(response.statusCode!=200)throw StateError('下载失败（HTTP ${response.statusCode}）');
+      return await readBackupBytes(response.stream,contentLength:response.contentLength);
+    }finally{client.close();}
+  }
+  static Future<Uint8List> readBackupBytes(Stream<List<int>> stream,{int? contentLength})async{
+    if((contentLength??0)>_maxSize)throw StateError('备份超过20 MB');
+    final bytes=BytesBuilder(copy:false);
+    await for(final chunk in stream.timeout(const Duration(seconds:45))){
+      if(bytes.length+chunk.length>_maxSize)throw StateError('备份超过20 MB');
+      bytes.add(chunk);
+    }
+    if(bytes.length==0||(contentLength!=null&&bytes.length!=contentLength))throw StateError('备份不完整');
+    return bytes.takeBytes();
   }
 }

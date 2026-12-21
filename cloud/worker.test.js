@@ -21,7 +21,7 @@ test('private release proxy validates manifest, strips token on redirect',async(
   const env={BACKUP_TOKENS:JSON.stringify({tokenA:'alice'}),GITHUB_REPO:'Flo-Ari/bookee',GITHUB_READ_TOKEN:'secret'};
   const apk=new Uint8Array([1,2,3]);
   const manifest={tag:'v0.1.1',version:'0.1.1',versionCode:2,asset:'pocket-ledger.apk',size:3,sha1:'a'.repeat(40),sha256:'b'.repeat(64)};
-  const rel={tag_name:'v0.1.1',draft:false,assets:[{id:10,name:'update.json',size:100},{id:11,name:'pocket-ledger.apk',size:3}]};
+  const rel={tag_name:'v0.1.1',draft:false,assets:[{id:10,name:'android-update.json',size:100},{id:11,name:'pocket-ledger.apk',size:3}]};
   t.mock.method(globalThis,'fetch',async(url,opts)=>{
     if(String(url).includes('release-download.example')){
       assert.equal(opts.headers?.Authorization,undefined);
