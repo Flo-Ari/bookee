@@ -56,44 +56,80 @@ void main(){
     await store.select('default');expect((await store.snapshot()).baseCurrency,'USD');
   });
   for(final brightness in Brightness.values){
-    testWidgets('inline currency keypad selects before amount, updates live and saves base units in ${brightness.name}',(tester)async{
-      await tester.binding.setSurfaceSize(const Size(360,640));
+    testWidgets("conversion keeps the editor stable and saves quoted units in ${brightness.name}",(tester)async{
+      final size=brightness==Brightness.light?const Size(420,740):const Size(360,640);
+      await tester.binding.setSurfaceSize(size);
       addTearDown(()=>tester.binding.setSurfaceSize(null));
       final store=LedgerDatabase(seedTransactions:false);await store.open();
       final snapshot=await store.snapshot();
+      final entry=LedgerEntry(id:"fx",type:"expense",category:"餐饮",note:"出差",date:"2026-12-21",cents:1234,tags:["旅行"]);
       LedgerEntry? saved;
       final requests=<String>[];
       await tester.pumpWidget(MaterialApp(theme:bookeeTheme(brightness),home:Builder(builder:(context)=>Scaffold(body:TextButton(
         onPressed:()async{saved=await Navigator.of(context).push<LedgerEntry>(MaterialPageRoute(builder:(_)=>Editor(snapshot,LedgerService(store),
-          fetchQuote:(from,to)async{requests.add(from);return ExchangeQuote.fromUsd(quoteData,from,to,DateTime(2026,12,21));})));},
-        child:const Text('open'))))));
-      await tester.tap(find.text('open'));await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
-      final convert=find.byKey(const ValueKey('amount-key-convert'));
+          initial:entry,fetchQuote:(from,to)async{requests.add(from);return ExchangeQuote.fromUsd(quoteData,from,to,DateTime(2026,12,21));})));},
+        child:const Text("open"))))));
+      await tester.tap(find.text("open"));await tester.pumpAndSettle();
+
+      final convert=find.byKey(const ValueKey("amount-key-convert"));
+      final source=find.byKey(const ValueKey("choose-source-currency"));
+      final menu=find.byKey(const ValueKey("source-currency-menu"));
+      final firstKey=find.byKey(const ValueKey("amount-key-7"));
+      final stableControls=[
+        convert,find.descendant(of:convert,matching:find.byIcon(Icons.currency_exchange)),
+        find.byKey(const ValueKey("entry-date")),find.byKey(const ValueKey("entry-note")),
+        find.byKey(const ValueKey("choose-category-餐饮")),find.text("#旅行"),find.byTooltip("编辑标签（1）"),
+      ];
+      final originalRects=stableControls.map(tester.getRect).toList();
+      void expectStable(){
+        expect(stableControls.map(tester.getRect),originalRects);
+        expect(find.text("出差"),findsOneWidget);
+      }
+
       await tester.tap(convert);await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog),findsNothing);
-      expect(requests,isEmpty);
-      final source=find.byKey(const ValueKey('currency-option-USDT'));
-      await tester.ensureVisible(source);await tester.pumpAndSettle();
+      expectStable();
+      expect(menu,findsNothing);
+      expect(find.descendant(of:source,matching:find.text("USD · 美元")),findsOneWidget);
+      expect(requests,["USD"]);
+      expect(tester.getRect(firstKey).top,greaterThan(tester.getRect(source).bottom));
+
+      await tester.tap(convert);await tester.pumpAndSettle();
+      expectStable();
+      expect(find.text("¥12.34"),findsOneWidget);
+      await tester.tap(convert);await tester.pumpAndSettle();
+      for(final key in ["1","0","0"]){
+        await tester.tap(find.byKey(ValueKey("amount-key-$key")));await tester.pump();
+      }
+      expect(find.text("¥720.00"),findsOneWidget);
+
+      final sourceRect=tester.getRect(source);
+      final digitRect=tester.getRect(firstKey);
       await tester.tap(source);await tester.pumpAndSettle();
-      expect(requests,['USDT']);
-      expect(find.byKey(const ValueKey('foreign-amount-display')),findsOneWidget);
-      for(final key in ['1','0','0']){
-        await tester.tap(find.byKey(ValueKey('amount-key-$key')));await tester.pump();
-      }
-      expect(find.text('¥734.69'),findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('choose-source-currency')));await tester.pumpAndSettle();
-      final yen=find.byKey(const ValueKey('currency-option-JPY'));
-      final list=find.byKey(const ValueKey('inline-currency-list'));
-      for(var i=0;i<10&&yen.hitTestable().evaluate().isEmpty;i++){
-        await tester.drag(list,const Offset(0,-160));await tester.pumpAndSettle();
-      }
-      expect(yen.hitTestable(),findsOneWidget);
+      final menuRect=tester.getRect(menu);
+      expect(menuRect.height,sourceRect.height);
+      expect(menuRect.width,sourceRect.width);
+      expect((menuRect.topLeft-sourceRect.bottomLeft-const Offset(0,4)).distance,lessThan(.01));
+      expectStable();
+      expect(tester.getRect(firstKey),digitRect);
+
+      await tester.tapAt(const Offset(8,90));await tester.pumpAndSettle();
+      expect(menu,findsNothing);
+      expectStable();
+      await tester.tap(source);await tester.pumpAndSettle();
+      final yen=find.byKey(const ValueKey("currency-option-JPY"));
+      await tester.dragUntilVisible(yen.hitTestable(),menu,const Offset(0,-48));
       await tester.tap(yen.hitTestable());await tester.pumpAndSettle();
-      expect(requests,['USDT','JPY']);
-      expect(find.text('¥4.80'),findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('amount-key-done')));await tester.pumpAndSettle();
-      expect(saved?.cents,480);expect(tester.takeException(),isNull);
+      expect(requests,["USD","USD","JPY"]);
+      expect(menu,findsNothing);
+      expectStable();
+      expect(find.text("¥4.80"),findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey("amount-key-done")));await tester.pumpAndSettle();
+      expect(saved?.cents,480);
+      expect(saved?.note,entry.note);
+      expect(saved?.tags,entry.tags);
+      expect(saved?.date,entry.date);
+      expect(saved?.category,entry.category);
+      expect(tester.takeException(),isNull);
     });
     testWidgets('regular glass menu is readable and selectable in ${brightness.name}',(tester)async{
       await tester.binding.setSurfaceSize(const Size(360,640));

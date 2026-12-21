@@ -228,7 +228,16 @@ jobs:
         run: |
           set -euo pipefail
           # No real workbook or credentials are included in any release assets.
-          gh release create "$TAG" release/bookee.apk release/android-update.json release/bookee.ipa release/ios-update.json release/sidestore.json release/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "bookee $TAG" --notes "Android 已签名 APK；iOS 为待 SideStore 本机免费签名的 IPA。保留原应用覆盖更新，建议先备份。"
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v heading="## $TAG" '
+            $0 == heading { found=1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > "$notes"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "Android 已签名 APK；iOS 为待 SideStore 本机免费签名的 IPA。保留原应用覆盖更新，建议先备份。" > "$notes"
+          fi
+          gh release create "$TAG" release/bookee.apk release/android-update.json release/bookee.ipa release/ios-update.json release/sidestore.json release/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "bookee $TAG" --notes-file "$notes"
       - name: Remove temporary signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/ledger.jks" android/key.properties

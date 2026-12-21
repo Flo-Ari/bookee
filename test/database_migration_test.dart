@@ -5,6 +5,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'package:bookee/database_native.dart';
 import 'package:bookee/models.dart';
 import 'package:bookee/domain/asset_totals.dart';
+import 'package:bookee/domain/market_holdings.dart';
 import 'package:bookee/application/ledger_service.dart';
 import 'package:bookee/application/book_store.dart';
 import 'package:bookee/workbook.dart';
@@ -12,6 +13,25 @@ import 'package:bookee/workbook.dart';
 void main(){
   ffi.sqfliteFfiInit();
   databaseFactory=ffi.databaseFactoryFfi;
+  test('持仓和手动金额在原 SQLite schema 上独立保存及恢复',()async{
+    final dir=await Directory.systemTemp.createTemp('bookee-holdings');
+    addTearDown(()=>dir.delete(recursive:true));
+    final path='${dir.path}/test.db';
+    final db=LedgerDatabase(databasePath:path);await db.open();
+    final store=BookStore(db);await store.initialize();
+    await LedgerService(store).saveAssetTotals(const AssetTotals(1000,200));
+    await store.saveHoldings([MarketHolding(MarketSymbol.spy,'0.125')]);
+    final bytes=LedgerWorkbook.encode(await store.fullSnapshot());
+    await db.db.close();
+    final reopened=LedgerDatabase(databasePath:path);await reopened.open();
+    addTearDown(reopened.db.close);
+    expect((await reopened.snapshot()).holdings!.single.quantity,'0.125');
+    final restored=BookStore(reopened);await restored.initialize();
+    await restored.saveHoldings([]);
+    await restored.restoreLibrary(LedgerWorkbook.decode(bytes));
+    expect((await restored.snapshot()).holdings!.single.symbol,MarketSymbol.spy);
+    expect((await restored.snapshot()).assetTotals!.netCents,800);
+  });
   test('账本基础货币跨 SQLite 重启，旧金额保持不变',()async{
     final dir=await Directory.systemTemp.createTemp('bookee-currency');
     try{

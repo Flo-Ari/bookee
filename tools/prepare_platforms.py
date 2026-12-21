@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as parent:
 # Public branding only. Keep the package identifier and SQLite path stable.
 web_manifest=root/'web/manifest.json'
 web_metadata=json.loads(web_manifest.read_text(encoding='utf-8'))
-web_metadata.update(name='小书记账',short_name='小书记账',description='离线个人记账',theme_color='#777777',background_color='#DADBDD')
+web_metadata.update(name='小书记账',short_name='小书记账',description='离线个人记账',theme_color='#777777',background_color='#FFFFFF')
 web_manifest.write_text(json.dumps(web_metadata,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 web_index=root/'web/index.html'
 html=web_index.read_text(encoding='utf-8')

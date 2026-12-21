@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bookee/database_preview.dart';
@@ -6,6 +8,94 @@ import 'package:bookee/domain/models.dart';
 import 'package:bookee/application/entry_feedback.dart';
 
 void main() {
+  testWidgets('cold launch honors a muted first open and save', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,900));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    await store.setPreference('entry_sound','off');
+    final played=<EntryCue>[];
+    var unlocks=0;
+    await tester.pumpWidget(LedgerApp(store,feedback:played.add,unlockAudio:()=>unlocks++));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('记一笔'));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('amount-key-1')));await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('amount-key-done')));await tester.pumpAndSettle();
+    expect((await store.snapshot()).entries.single.cents,100);
+    expect(played,isEmpty);
+    expect(unlocks,0);
+  });
+
+  testWidgets('confetti moves inward from both display edges', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Celebration(onEnd: () {})));
+    final confetti=find.descendant(of:find.byType(Celebration),matching:find.byType(CustomPaint));
+
+    Future<(double,double)> centers() async {
+      const width=160,height=200;
+      final recorder=ui.PictureRecorder();
+      tester.widget<CustomPaint>(confetti).painter!.paint(ui.Canvas(recorder),const Size(160,200));
+      final picture=recorder.endRecording();
+      final pixels=await tester.runAsync(()async{
+        final image=await picture.toImage(width,height);
+        final bytes=await image.toByteData();
+        image.dispose();
+        return bytes;
+      });
+      picture.dispose();
+      final left=<int>[],right=<int>[];
+      for(var y=0;y<height;y++){
+        for(var x=0;x<width;x++){
+          if(pixels!.getUint8((y*width+x)*4+3)>127){
+            (x<width/2?left:right).add(x);
+          }
+        }
+      }
+      expect(left,isNotEmpty);
+      expect(right,isNotEmpty);
+      return (left.reduce((a,b)=>a+b)/left.length,right.reduce((a,b)=>a+b)/right.length);
+    }
+
+    await tester.pump(const Duration(milliseconds:180));
+    final (earlyLeft,earlyRight)=await centers();
+    await tester.pump(const Duration(milliseconds:310));
+    final (laterLeft,laterRight)=await centers();
+    expect(earlyLeft,lessThan(24));
+    expect(earlyRight,greaterThan(136));
+    expect(laterLeft,greaterThan(earlyLeft+10));
+    expect(laterRight,lessThan(earlyRight-10));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('ledger background follows the saved appearance and live switches', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    await store.setPreference('theme','dark');
+    await tester.pumpWidget(LedgerApp(store));
+    await tester.pumpAndSettle();
+
+    final backdrop=find.byType(GlassBackdrop);
+    void expectBackground(Color color) {
+      final theme=Theme.of(tester.element(backdrop));
+      expect(theme.scaffoldBackgroundColor,color);
+      expect(theme.colorScheme.surface,color);
+      expect(tester.widget<ColoredBox>(find.descendant(
+        of:backdrop,matching:find.byType(ColoredBox)).first).color,color);
+    }
+
+    expectBackground(Colors.black);
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('深色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('浅色'));
+    await tester.pumpAndSettle();
+    expectBackground(Colors.white);
+    expect(await store.preference('theme'),'light');
+  });
+
   testWidgets('aggregate privacy persists without modifying individual bills',(tester) async {
     await tester.binding.setSurfaceSize(const Size(420,900));
     final store=LedgerDatabase(seedTransactions:false);

@@ -15,6 +15,30 @@ python -m http.server 8080
 打开 http://localhost:8080/。也可以直接运行解压后的 `python 打开预览.py`，脚本会自动启动仅本机可访问的 Web 服务器并打开浏览器。不要将真实账本部署在公开测试网页。
 此 Web 构建与 Android 共用 UI/统计/Excel 逻辑，实际 SQlite、安卓安装器、权限和原生分享要用 B 验证。
 
+### 实时主题预览
+
+使用 Flutter（与 CI 相同的版本）和已安装 Pillow 的 Python 3。在项目根目录运行：
+
+```bash
+python3 tools/preview_theme.py
+```
+
+打开 `http://127.0.0.1:8765/`。首次启动会生成 Flutter Web 平台文件，端口占用时可加 `--port 8766`。
+页面并排运行两份真实 Bookee 界面，分别用浅色和深色启动，各自使用独立的内存模拟账本。可操作明细、概览和记账页面。
+在「浅色背景」「深色背景」「图标背景」中输入六位色值即可即时更新。例如试用 `#F5F8FF`、`#101820`、`#7CB8FF`，然后输入默认的 `#FFFFFF`、`#000000`、`#60A5FA`。
+图标预览直接使用启动器的透明前景。刷新会恢复默认配色与模拟账本。
+
+用「紧凑 · 360×640」和「常规 · 420×740」切换预览尺寸。点「记一笔」和任意分类，再点数字键盘上方的「换算」。默认原币种为 USD。点币种卡片并在下拉框内滚动可切换币种。输入金额并点「完成」，保存后彩纸会从左右两侧飞入。换算使用公开汇率，断网时可通过刷新按钮重试。
+
+- 「设置」→「云备份 · 模拟数据」可新建、更新所选备份或恢复。先新建一份，修改模拟账本，再更新同一份并从列表检查或恢复。预览备份仅在内存中，刷新会重置。真机的私有 Cloudflare 连接需要部署新版 Worker 才能使用列表和更新。现有云盘仍由 Google Drive 或 OneDrive 管理。
+- 冷启动音效可在刷新页面后直接点「记一笔」，再选分类、输入金额、添加备注并保存。首次交互恢复浏览器音频上下文，保存完成后才触发完成音。浏览器和设备的系统静音仍生效。[浏览器音频播放规则](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices)
+- 「其他」→「市场持仓」可选择 BTC、SPY、QQQ，输入数量并刷新报价，再点「保存持仓」。预览使用明确标注的模拟报价。设备端 BTC 使用 Coin Metrics 社区分钟参考价。ETF 自动刷新使用个人 EODHD 免费计划密钥，报价通常延迟 15–20 分钟，免费额度按服务商规则。可在设备安全存储中清除密钥。无需密钥也可手动录入带日期的 USD 参考价。已有价格在刷新失败时保留，未取得估值的持仓显示为不可用。[Coin Metrics 社区数据](https://github.com/coinmetrics/product-docs/blob/master/docs/packages/coin-metrics-community-data.md) [EODHD 延迟报价](https://eodhd.com/financial-apis/live-ohlcv-stocks-api)
+
+采用试选配色时，在 `lib/presentation/glass_theme.dart` 的 `bookeeTheme` 中更新 `appBackground` 的默认颜色，在 `tools/brand_icon.py` 中更新 `BACKGROUND`，然后运行 `python3 tools/brand_icon.py`。
+脚本会更新 iOS 和 SideStore 使用的 `branding/bookee-icon.png`，并刷新已生成的 Android 及 Web 图标。重新启动主题预览会载入新的默认配色。继续修改界面组件时，使用上面的 `flutter run -d chrome` 热重载流程。
+
+评估的 OpenUI 项目是 W&B 的 `wandb/openui`，其 GitHub 仓库尚未归档。它适合由模型生成 HTML 和 React 等 Web 原型，本地运行需要 Docker 或 Python/uv（源码固定到 Python 3.12），以及云模型配置或本地模型（例如 Ollama）。本项目的预览直接运行 Flutter，无需模型或 API 密钥。[OpenUI 项目说明](https://github.com/wandb/openui)
+
 ## B. Android Studio Emulator（不使用真机）
 创建一台 API 35+ Android 虚拟设备：
 ```bash

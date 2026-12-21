@@ -1,28 +1,27 @@
 #!/usr/bin/env python3
 """Build every launcher asset from the single approved bookee artwork."""
 from pathlib import Path
-from PIL import Image, ImageOps
+from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[1]
 MASTER=ROOT/"branding/bookee-icon.png"
-BACKGROUND="#215587"
+ARTWORK=ROOT/"branding/bookee-icon-foreground.png"
+BACKGROUND="#60A5FA"
 ICON_NAME="ic_launcher_glass21"
 FOREGROUND="bookee_icon_foreground_glass21"
 
-def render(path,size,adaptive=False):
-    with Image.open(MASTER) as source:
-        source=source.convert("RGB")
+def render(path,size,adaptive=False,*,foreground_only=False):
+    with Image.open(ARTWORK) as source:
         if source.width!=source.height:
             raise ValueError("bookee source icon must be square")
-        if adaptive:
-            # Keep artwork within the adaptive launcher safe-area; the
-            # opaque background extends beyond the system's visible mask.
-            inner=round(size*.81)
-            resized=source.resize((inner,inner),Image.Resampling.LANCZOS)
-            margin=(size-inner)//2
-            image=ImageOps.expand(resized,border=(margin,margin,size-inner-margin,size-inner-margin),fill=BACKGROUND)
-        else:
-            image=source.resize((size,size),Image.Resampling.LANCZOS)
+        # Keep artwork within the safe area of Android and web launcher masks.
+        inner=round(size*.81) if adaptive else size
+        margin=(size-inner)//2
+        resized=source.convert("RGBA").resize((inner,inner),Image.Resampling.LANCZOS)
+        image=Image.new("RGBA",(size,size),(0,0,0,0) if foreground_only else BACKGROUND)
+        image.alpha_composite(resized,(margin,margin))
+        if not foreground_only:
+            image=image.convert("RGB")
         path.parent.mkdir(parents=True,exist_ok=True)
         image.save(path,format="PNG",optimize=True)
 
@@ -30,7 +29,7 @@ def apply_android(res):
     for density,size in (("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)):
         render(res/f"mipmap-{density}/{ICON_NAME}.png",size)
         render(res/f"mipmap-{density}/{ICON_NAME}_round.png",size)
-    render(res/f"drawable-nodpi/{FOREGROUND}.png",432,adaptive=True)
+    render(res/f"drawable-nodpi/{FOREGROUND}.png",432,adaptive=True,foreground_only=True)
     colors=res/"values/bookee_icon_colors.xml"
     colors.parent.mkdir(parents=True,exist_ok=True)
     colors.write_text(f'<resources><color name="bookee_icon_background_glass21">{BACKGROUND}</color></resources>\n')
@@ -50,6 +49,10 @@ def apply_web(web):
     render(web/"favicon.png",32)
 
 if __name__=="__main__":
-    # The master is design artwork, never regenerated or overwritten.
-    with Image.open(MASTER) as image:
-        image.verify()
+    with Image.open(ARTWORK) as source:
+        size=source.width
+    render(MASTER,size)
+    if (ROOT/"android").is_dir():
+        apply_android(ROOT/"android/app/src/main/res")
+    if (ROOT/"web").is_dir():
+        apply_web(ROOT/"web")

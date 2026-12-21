@@ -139,3 +139,12 @@
 - Brighter blue/ice frosted theme and recolored original icon, preserving the exact original silhouette and app identity.
 - Stronger confetti burst after the editor has fully exited and a successful database save; visible static celebration in reduced-motion mode.
 - No changes to persisted ledger fields or backup schema.
+
+## v0.1.22
+
+- 浅色主题改为纯白底，深色主题改为纯黑底，启动图标采用浅蓝色底并保留玻璃 ¥ 图案。
+- 「记一笔」换算默认使用美元，币种下拉列表可滚动，切换时保留备注、标签、分类和日期的位置。保存成功后两侧飞入彩纸，完成音效仅在写入成功后播放。修复冷启动首次记账时音效可能漏播的问题。
+- Cloudflare 私有云备份可新建或更新选中的备份，仍可读取旧备份。更新功能需使用新版 Worker。Google Drive 和 OneDrive 仍由各自应用管理文件。
+- 资产支持手动余额以及 BTC、SPY、QQQ 的小数持仓，按账本基础货币估值并显示报价时间。刷新失败时保留上次估值。BTC 使用分钟参考价。SPY 和 QQQ 的自动报价通常延迟 15–20 分钟，可选用自备的免费 EODHD 个人密钥，也可免密钥手动录入带日期的参考价。
+- 含持仓的备份采用 XLSX v8，仍可导入 v1–v7。SQLite 表结构保持兼容。
+- Android 提供永久签名 APK。iOS 提供设备 IPA，由 SideStore 在本机签名。
