@@ -21,7 +21,7 @@ class CurrencyPicker extends StatelessWidget{
       contentPadding:const EdgeInsets.fromLTRB(12,12,12,0),
       content:SizedBox(width:300,height:min(360.0,MediaQuery.sizeOf(context).height*.48),
         child:ListView.separated(key:const ValueKey('currency-picker-list'),itemCount:codes.length,
-          separatorBuilder:(_,_)=>const Divider(height:1),
+          separatorBuilder:(_,index)=>const Divider(height:1),
           itemBuilder:(context,index){
             final code=codes[index],active=code==selected;
             return Semantics(selected:active,button:true,child:ListTile(
