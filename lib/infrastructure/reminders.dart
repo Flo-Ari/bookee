@@ -27,7 +27,7 @@ class LedgerReminder {
     final now=tz.TZDateTime.now(tz.local);
     var next=tz.TZDateTime(tz.local,now.year,now.month,now.day,hour,minute);
     if(!next.isAfter(now))next=tz.TZDateTime(tz.local,now.year,now.month,now.day+1,hour,minute);
-    await _notifications.zonedSchedule(id,'小书记账','今天的账单记了吗？',next,
+    await _notifications.zonedSchedule(id,'小书账本','今天的账单记了吗？',next,
       const NotificationDetails(android:AndroidNotificationDetails('bookee_daily','每日记账提醒',
           channelDescription:'每日定时提醒记账',importance:Importance.defaultImportance),
         iOS:DarwinNotificationDetails()),

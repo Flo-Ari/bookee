@@ -50,8 +50,8 @@ jobs:
           test -x "$AAPT"
           "$AAPT" dump badging build/app/outputs/flutter-apk/app-debug.apk > "$RUNNER_TEMP/apk-badging.txt"
           grep -F "package: name='cn.personal.ledger.pocket_ledger'" "$RUNNER_TEMP/apk-badging.txt"
-          grep -F "application-label:'小书记账'" "$RUNNER_TEMP/apk-badging.txt"
-          grep -F "launchable-activity:" "$RUNNER_TEMP/apk-badging.txt" | grep -F "label='小书记账'"
+          grep -F "application-label:'小书账本'" "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "launchable-activity:" "$RUNNER_TEMP/apk-badging.txt" | grep -F "label='小书账本'"
           "$AAPT" dump resources build/app/outputs/flutter-apk/app-debug.apk > "$RUNNER_TEMP/apk-resources.txt"
           grep -F "bookee_icon_foreground_glass21" "$RUNNER_TEMP/apk-resources.txt"
           grep -F "bookee_icon_background_glass21" "$RUNNER_TEMP/apk-resources.txt"
@@ -190,7 +190,10 @@ jobs:
           python3 tools/verify_launcher_icon.py release/bookee.apk
           AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
           "$AAPT" dump badging release/bookee.apk > "$RUNNER_TEMP/release-badging.txt"
-          grep -F "application-label:'小书记账'" "$RUNNER_TEMP/release-badging.txt"
+          version_code=$(sed -nE 's/^version: [0-9]+\.[0-9]+\.[0-9]+\+([0-9]+)$/\1/p' pubspec.yaml)
+          grep -F "package: name='cn.personal.ledger.pocket_ledger' versionCode='$version_code' versionName='${TAG#v}'" "$RUNNER_TEMP/release-badging.txt"
+          grep -F "application-label:'小书账本'" "$RUNNER_TEMP/release-badging.txt"
+          grep -F "launchable-activity:" "$RUNNER_TEMP/release-badging.txt" | grep -F "label='小书账本'"
           "$AAPT" dump resources release/bookee.apk > "$RUNNER_TEMP/release-resources.txt"
           grep -F "mipmap/ic_launcher_glass21_round" "$RUNNER_TEMP/release-resources.txt"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)

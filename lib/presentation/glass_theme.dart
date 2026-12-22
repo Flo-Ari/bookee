@@ -98,7 +98,7 @@ class GlassPanel extends StatelessWidget {
 // A modal uses the blue graphite regular material and white labels in both app themes.
 // BackdropFilter blurs the underlying screen; the tinted surface is independently legible.
 Future<T?> showGlassDialog<T>({required BuildContext context,required WidgetBuilder builder}) =>
-  showDialog<T>(context:context,barrierColor:const Color(0x66000000),
+  showDialog<T>(context:context,useRootNavigator:false,barrierColor:const Color(0x66000000),
     builder:(routeContext)=>BackdropFilter(filter:ImageFilter.blur(sigmaX:14,sigmaY:14),
       child:Theme(data:bookeeTheme(Brightness.dark),child:Builder(builder:builder))));
 

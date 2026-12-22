@@ -16,12 +16,12 @@ with tempfile.TemporaryDirectory() as parent:
 # Public branding only. Keep the package identifier and SQLite path stable.
 web_manifest=root/'web/manifest.json'
 web_metadata=json.loads(web_manifest.read_text(encoding='utf-8'))
-web_metadata.update(name='小书记账',short_name='小书记账',description='离线个人记账',theme_color='#777777',background_color='#FFFFFF')
+web_metadata.update(name='小书账本',short_name='小书账本',description='离线个人记账',theme_color='#2866A4',background_color='#FFFFFF')
 web_manifest.write_text(json.dumps(web_metadata,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 web_index=root/'web/index.html'
 html=web_index.read_text(encoding='utf-8')
-html=re.sub(r'<title>[^<]*</title>','<title>小书记账 · bookee</title>',html)
-html=re.sub(r'(<meta[^>]*name="apple-mobile-web-app-title"[^>]*content=")[^"]*(")',r'\g<1>小书记账\2',html)
+html=re.sub(r'<title>[^<]*</title>','<title>小书账本 · bookee</title>',html)
+html=re.sub(r'(<meta[^>]*name="apple-mobile-web-app-title"[^>]*content=")[^"]*(")',r'\g<1>小书账本\2',html)
 html=re.sub(r'(<meta[^>]*name="description"[^>]*content=")[^"]*(")',r'\g<1>离线个人记账\2',html)
 web_index.write_text(html,encoding='utf-8')
 
@@ -33,8 +33,8 @@ def bookee_label(match):
     tag=match.group(0)
     label=r'android:label\s*=\s*(?:"[^"]*"|\'[^\']*\')'
     if re.search(label,tag):
-        return re.sub(label,'android:label="小书记账"',tag)
-    return tag.replace('>', ' android:label="小书记账">',1)
+        return re.sub(label,'android:label="小书账本"',tag)
+    return tag.replace('>', ' android:label="小书账本">',1)
 def application_brand(match):
     tag=bookee_label(match)
     for key,value in [('icon','@mipmap/'+ICON_NAME),('roundIcon','@mipmap/'+ICON_NAME+'_round')]:

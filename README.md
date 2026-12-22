@@ -1,4 +1,4 @@
-# bookee · 小书记账
+# bookee · 小书账本
 Android-first Flutter / SQLite offline ledger, Apache-2.0. Single public repository: Flo-Ari/bookee (source and APK releases). No real ledger data in Git, tags, APK, or preview.
 
 ## 功能
@@ -44,6 +44,6 @@ Android 发布仅使用 android-update.json；客户端仍支持读取历史版�
 ### 账本与定时功能
 
 - 明细顶部选择账本，可新建、切换、重命名及删除非默认账本，各账本独立统计。旧账单自动保留于默认账本。
-- 记一笔的备注旁可选择或创建标签；明细按标签筛选并显示汇总。
+- 冷启动进入「记账」。备注旁可选择或创建标签，明细可按标签筛选并显示汇总。
 - 备份页的定时记账提供每日、每周、每月、每年自动补记。启动或返回前台时补记，规则游标和账单在同一 SQLite 事务保存。每日提醒需要系统通知权限。
 - XLSX v6 同时备份全部账本、规则和标签；继续支持 v1–v5 导入。详见 docs/data-contract.md。

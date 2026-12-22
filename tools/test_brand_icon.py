@@ -9,6 +9,7 @@ from verify_launcher_icon import verify
 class BrandIconTest(unittest.TestCase):
     def test_platform_assets_use_matching_foreground_and_background(self):
         background=ImageColor.getrgb(BACKGROUND)
+        self.assertEqual(background,(255,255,255))
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             apply_android(root/'res')
@@ -19,6 +20,9 @@ class BrandIconTest(unittest.TestCase):
                     self.assertIsNone(ImageChops.difference(master,generated).getbbox())
                 self.assertEqual(master.getpixel((0,0)),background)
                 self.assertEqual(master.getpixel((256,256)),art.getpixel((256,256))[:3])
+                red,green,blue=master.getpixel((256,345))
+                for actual,accent in zip((red,green,blue),(40,102,164)):
+                    self.assertAlmostEqual(actual,accent,delta=8)
             for path,size in (
                 ('res/mipmap-mdpi/ic_launcher_glass21.png',48),
                 ('res/mipmap-xxxhdpi/ic_launcher_glass21_round.png',192),

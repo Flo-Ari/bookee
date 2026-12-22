@@ -6,7 +6,7 @@ from PIL import Image
 ROOT=Path(__file__).resolve().parents[1]
 MASTER=ROOT/"branding/bookee-icon.png"
 ARTWORK=ROOT/"branding/bookee-icon-foreground.png"
-BACKGROUND="#60A5FA"
+BACKGROUND="#FFFFFF"
 ICON_NAME="ic_launcher_glass21"
 FOREGROUND="bookee_icon_foreground_glass21"
 
