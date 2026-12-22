@@ -44,6 +44,7 @@ part 'currency_widgets.dart';
 const appName='小书账本';
 
 enum _HomeTab { entry, records, overview, other, settings }
+enum _CloudBackupChoice { updateLatest, chooseExisting, create }
 
 Future<void> startApp() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -334,34 +335,75 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     });
   }
 
-  String backupLabel(BackupRecord backup)=> backup.id=='latest'?'旧版最新备份':
-    '${backup.modifiedAt.toLocal().toString().substring(0,19)} · ${backup.id.substring(max(0,backup.id.length-6))}';
+  String backupLabel(BackupRecord backup){
+    final time=backup.modifiedAt.toLocal().toString().substring(0,19);
+    final id=backup.id=='latest'?'旧版最新备份':backup.id.substring(max(0,backup.id.length-6));
+    return '$time · $id';
+  }
 
-  Future<void> chooseCloudArchive({required bool update}) async {
-    BackupRecord? selected;
+  Future<BackupRecord?> pickCloudBackup(List<BackupRecord> records,String title) =>
+    showGlassDialog<BackupRecord>(context:context,builder:(c)=>SimpleDialog(title:Text(title),children:[
+      if(records.isEmpty)const SimpleDialogOption(child:Text('还没有备份')),
+      for(final backup in records)SimpleDialogOption(onPressed:()=>Navigator.pop(c,backup),child:Text(backupLabel(backup))),
+    ]));
+
+  Future<List<BackupRecord>?> listCloudBackups() async {
+    List<BackupRecord>? records;
+    UnsupportedError? unsupported;
     await action(()async{
-      final records=await archive.list();
-      if(!mounted)return;
-      selected=await showGlassDialog<BackupRecord>(context:context,builder:(c)=>SimpleDialog(
-        title:Text(update?'选择要更新的备份':'选择要恢复的备份'),
-        children:[
-          if(records.isEmpty)const SimpleDialogOption(child:Text('还没有备份')),
-          for(final backup in records)SimpleDialogOption(onPressed:()=>Navigator.pop(c,backup),child:Text(backupLabel(backup))),
-        ],
-      ));
+      try{
+        records=(await archive.list()).toList()..sort((a,b)=>b.modifiedAt.compareTo(a.modifiedAt));
+      }on UnsupportedError catch(e){
+        unsupported=e;
+      }
     });
-    final record=selected;
-    if(!mounted||record==null)return;
-    if(update){await saveCloudArchive(record);}
-    else{await action(()async{await restore(await archive.restore(record));});}
+    if(mounted&&unsupported!=null)await showGlassDialog<void>(context:context,builder:(dialog)=>AlertDialog(
+      title:const Text('云备份服务需要升级'),content:Text(unsupported!.message??''),
+      actions:[TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('知道了'))],
+    ));
+    return records;
+  }
+
+  Future<void> openCloudBackup() async {
+    final records=await listCloudBackups();
+    if(!mounted||records==null)return;
+    final recent=records.isNotEmpty&&(records.length==1||records.first.modifiedAt.isAfter(records[1].modifiedAt))
+      ?records.first:null;
+    final choice=await showGlassDialog<_CloudBackupChoice>(context:context,builder:(dialog)=>SimpleDialog(
+      title:const Text('Cloudflare 备份'),children:[
+        if(records.isEmpty)const SimpleDialogOption(child:Text('还没有备份，可新建第一份。')),
+        if(recent!=null)SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.updateLatest),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('更新最近备份',style:TextStyle(fontWeight:FontWeight.w600)),Text(backupLabel(recent)),
+          ])),
+        if(records.isNotEmpty&&(recent==null||records.length>1))
+          SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.chooseExisting),
+            child:Text(recent==null?'选择要更新的备份':'选择其他备份')),
+        SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.create),child:const Text('新建备份')),
+      ],
+    ));
+    if(!mounted)return;
+    if(choice==_CloudBackupChoice.create){await saveCloudArchive();return;}
+    final target=switch(choice){
+      _CloudBackupChoice.updateLatest=>recent,
+      _CloudBackupChoice.chooseExisting=>await pickCloudBackup(records,'选择要更新的备份'),
+      _=>null,
+    };
+    if(mounted&&target!=null)await saveCloudArchive(target);
+  }
+
+  Future<void> restoreCloudArchive() async {
+    final records=await listCloudBackups();
+    if(!mounted||records==null)return;
+    final record=await pickCloudBackup(records,'选择要恢复的备份');
+    if(mounted&&record!=null)await action(()async{await restore(await archive.restore(record));});
   }
 
   Future<void> uploadCloud(BackupProvider p)async{
     if(!cloudSelection.enabled.contains(p)||busy)return;
-    if(p==BackupProvider.cloudflare){await saveCloudArchive();return;}
-    if(!await confirm('备份到 ${p.label}？',androidCloud?
-      '将完整账本交给${p.label}，请在云盘界面选择账号、确认上传。':
-      '请在系统分享菜单中选择${p.label}，再确认账号及上传。'))return;
+    if(!await confirm('上传新备份到 ${p.label}？',androidCloud?
+      '将完整账本作为新文件交给${p.label}。请在云盘界面确认账号和上传；如需替换已有文件，请在云盘中操作。':
+      '请在系统分享菜单中选择${p.label}并确认上传。替换已有文件由云盘管理。'))return;
     await action(()async{
       final bytes=LedgerWorkbook.encode(await widget.db.fullSnapshot());
       if(bytes.isEmpty||bytes.length>DriveBackup.maxSize)throw StateError('备份文件为空或超过20 MB');
@@ -392,9 +434,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
   Widget cloudProviderRow(BackupProvider p){
     final enabled=cloudSelection.enabled.contains(p);
-    final canUse=p.isDrive?(!androidCloud||cloudAvailable[p]==true):cloudConfigured;
+    final canUse=p.isDrive?(androidCloud?cloudAvailable[p]==true:AppUpdater.isIOS):cloudConfigured;
     final status=p.isDrive?
-      (androidCloud?(!cloudAvailable.containsKey(p)?'正在检测云盘应用':canUse?'云盘已安装 · 账号在云盘中选择':'未安装云盘应用'):'账号及授权由云盘管理'):
+      (androidCloud?(!cloudAvailable.containsKey(p)?'正在检测云盘应用':canUse?'云盘已安装 · 账号在云盘中选择':'未安装云盘应用'):
+        canUse?'账号及授权由云盘管理':'当前平台可打开云盘手动管理文件'):
       (cloudConfigured?'已配置连接':'未配置连接');
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SwitchListTile(key:ValueKey('cloud-provider-${p.name}'),contentPadding:EdgeInsets.zero,
@@ -404,10 +447,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if(enabled)...[
         if(cloudActivity[p]!=null)Padding(padding:const EdgeInsets.only(left:4,bottom:4),
           child:Text(cloudActivity[p]!,style:Theme.of(context).textTheme.bodySmall)),
+        if(p.isDrive)Text('本应用可上传新文件。替换已有文件请在${p.label}中操作。',style:Theme.of(context).textTheme.bodySmall),
         Wrap(spacing:4,runSpacing:0,children:[
           TextButton(onPressed:busy?null:(p.isDrive?()=>openDrive(p):configureCloudflare),child:Text(p.isDrive?'打开云盘':'配置连接')),
           if(p.isDrive)...[
-            TextButton(onPressed:busy||!canUse?null:()=>uploadCloud(p),child:const Text('备份')),
+            TextButton(onPressed:busy||!canUse?null:()=>uploadCloud(p),child:const Text('上传新文件')),
             TextButton(onPressed:busy||!canUse?null:()=>restoreCloud(p),child:const Text('恢复')),
           ]else...[
             ...cloudArchiveActions(canUse),
@@ -418,9 +462,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ]);
   }
   List<Widget> cloudArchiveActions(bool canUse)=>[
-    TextButton(onPressed:busy||!canUse?null:()=>saveCloudArchive(),child:const Text('新建备份')),
-    TextButton(onPressed:busy||!canUse?null:()=>chooseCloudArchive(update:true),child:const Text('更新现有备份')),
-    TextButton(onPressed:busy||!canUse?null:()=>chooseCloudArchive(update:false),child:const Text('恢复备份')),
+    FilledButton.icon(key:const ValueKey('open-cloud-backup'),onPressed:busy||!canUse?null:openCloudBackup,
+      icon:const Icon(Icons.backup_outlined),label:const Text('备份')),
+    TextButton(onPressed:busy||!canUse?null:restoreCloudArchive,child:const Text('恢复备份')),
   ];
   UpdateManifest? cachedUpdate;
   Future<void> loadUpdateCache()async{
