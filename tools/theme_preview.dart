@@ -37,7 +37,7 @@ Future<void> main() async {
   await dark.setPreference('theme', ThemeMode.dark.name);
   runApp(
     MaterialApp(
-      title: 'Bookee 主题预览',
+      title: '小书账本预览',
       debugShowCheckedModeBanner: false,
       home: _ThemePreview(light: light, dark: dark, icon: icon),
     ),
@@ -128,7 +128,7 @@ class _ThemePreviewState extends State<_ThemePreview> {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: const Color(0xFFF1F4FA),
-        appBar: AppBar(title: const Text('Bookee 主题预览 · 模拟数据')),
+        appBar: AppBar(title: const Text('小书账本预览 · 模拟数据')),
         body: LayoutBuilder(
           builder: (context, constraints) {
             final width = math.min(_viewport.width, constraints.maxWidth - 32);
@@ -164,19 +164,19 @@ class _ThemePreviewState extends State<_ThemePreview> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  SegmentedButton<Size>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(
-                          value: Size(360, 640),
-                          label: Text('紧凑 · 360×640', softWrap: false)),
-                      ButtonSegment(
-                          value: Size(420, 740),
-                          label: Text('常规 · 420×740', softWrap: false)),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final (size, label) in const [
+                        (Size(360, 640), '紧凑 · 360×640'),
+                        (Size(420, 740), '常规 · 420×740'),
+                      ])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: _viewport == size,
+                          onSelected: (_) => setState(() => _viewport = size),
+                        ),
                     ],
-                    selected: {_viewport},
-                    onSelectionChanged: (values) =>
-                        setState(() => _viewport = values.single),
                   ),
                   const SizedBox(height: 24),
                   Wrap(

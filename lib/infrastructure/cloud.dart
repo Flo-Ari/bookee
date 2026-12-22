@@ -107,7 +107,10 @@ class WorkerCloudArchive implements CloudArchive {
     String? cursor;
     do{
       final page=await _send(client,'GET',cursor==null?uri:uri.replace(queryParameters:{'cursor':cursor}),token);
-      if(page.statusCode==404)throw StateError('当前 Worker 不支持备份列表，请升级 Worker');
+      if(page.statusCode==404||page.statusCode==405)throw UnsupportedError(
+        '当前连接未提供备份列表，无法更新已有备份。请核对连接地址并升级 Cloudflare Worker。已有旧版快照可通过「恢复旧版最新备份」读取。',
+      );
+      if(page.statusCode==401||page.statusCode==403)throw StateError('云备份连接未授权，请在「配置连接」中核对地址和令牌');
       if(page.statusCode!=200)throw StateError('读取备份列表失败（HTTP ${page.statusCode}）');
       final bytes=await CloudBackup.readBackupBytes(page.stream,contentLength:page.contentLength);
       final body=jsonDecode(utf8.decode(bytes)) as Map<String,dynamic>;
@@ -134,6 +137,7 @@ class WorkerCloudArchive implements CloudArchive {
         final response=await _send(client,'PUT',item,token,headers:headers,bytes:bytes);
         await response.stream.drain<void>().timeout(const Duration(seconds:45));
         if(response.statusCode==412)throw StateError('备份已变更，请重新打开列表并选择');
+        if(response.statusCode==404||response.statusCode==405)throw StateError('找不到备份或当前 Worker 不支持此操作，请重新打开备份列表并检查连接');
         if(response.statusCode!=(existing==null?201:200))throw StateError('保存备份失败（HTTP ${response.statusCode}）');
         return;
       }on TimeoutException{if(attempt!=0)rethrow;}

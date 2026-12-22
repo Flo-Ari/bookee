@@ -7,8 +7,9 @@ class Editor extends StatefulWidget {
   final DateTime? initialDate;
   final EntryFeedback feedback;
   final VoidCallback? onSaveGesture;
+  final Future<void> Function(LedgerEntry)? onSubmit;
   final QuoteFetcher fetchQuote;
-  const Editor(this.data,this.service,{super.key,this.initial,this.initialDate,this.feedback=silentEntryFeedback,this.onSaveGesture,this.fetchQuote=ExchangeRates.fetch});
+  const Editor(this.data,this.service,{super.key,this.initial,this.initialDate,this.feedback=silentEntryFeedback,this.onSaveGesture,this.onSubmit,this.fetchQuote=ExchangeRates.fetch});
   @override State<Editor> createState()=>_EditorState();
 }
 
@@ -113,6 +114,11 @@ class _EditorState extends State<Editor>{
 
   @override void dispose(){stopDragScroll();gridScroll.dispose();note.dispose();super.dispose();}
 
+  @override void didUpdateWidget(covariant Editor oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.data!=widget.data)data=widget.data;
+  }
+
   Future<void> change(Future<void> Function() fn)async{
     if(changing)return;
     setState(()=>changing=true);
@@ -167,7 +173,7 @@ class _EditorState extends State<Editor>{
     if(d!=null&&mounted)setState((){date=d;explicitDate=true;});
   }
 
-  void save(){
+  Future<void> save() async {
     if(category==null||changing)return;
     final cents=foreignMode?convertedCents:amount.validCents;
     if(cents==null){
@@ -177,7 +183,23 @@ class _EditorState extends State<Editor>{
     widget.onSaveGesture?.call();
     FocusScope.of(context).unfocus();
     final id=widget.initial?.id??List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
-    Navigator.pop(context,LedgerEntry(id:id,type:type,category:category!,note:note.text.trim(),date:dateKey(date),cents:cents,tags:tags));
+    final entry=LedgerEntry(id:id,type:type,category:category!,note:note.text.trim(),date:dateKey(date),cents:cents,tags:tags);
+    final submit=widget.onSubmit;
+    if(submit==null){Navigator.pop(context,entry);return;}
+    setState(()=>changing=true);
+    try{
+      await submit(entry);
+      if(!mounted)return;
+      note.clear();
+      setState((){
+        category=null;date=DateTime.now();explicitDate=false;tags=[];
+        amount=const AmountDraft();replaceInitialAmount=false;error=null;
+        quoteGeneration++;foreignMode=false;foreignSource=null;foreignQuote=null;
+        quoteLoading=false;quoteError=null;ordinaryAmount=null;ordinaryReplace=false;
+      });
+    }catch(_){
+      if(mounted)setState(()=>error='保存失败，请重试');
+    }finally{if(mounted)setState(()=>changing=false);}
   }
 
   void pressAmount(String key){
@@ -410,11 +432,9 @@ class _EditorState extends State<Editor>{
   @override Widget build(BuildContext context){
     final scheme=Theme.of(context).colorScheme;
     final keyboardOpen=MediaQuery.of(context).viewInsets.bottom>0;
-    return PopScope(canPop:!changing&&!dragActive,child:Scaffold(
-      appBar:AppBar(title:Text(widget.initial==null?'记一笔':'编辑账单'),
-        leading:IconButton(tooltip:'取消',onPressed:changing||dragActive?null:()=>Navigator.pop(context),icon:const Icon(Icons.close))),
-      body:GlassBackdrop(child:SafeArea(child:LayoutBuilder(builder:(context,constraints){
-        final keyHeight=(constraints.maxHeight*.083).clamp(32.0,56.0).toDouble();
+    final form=LayoutBuilder(builder:(context,constraints){
+        final keyHeightFactor=widget.onSubmit==null ? .083 : .071;
+        final keyHeight=(constraints.maxHeight*keyHeightFactor).clamp(32.0,56.0).toDouble();
         return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Padding(padding:const EdgeInsets.fromLTRB(14,2,14,5),child:Row(children:[
             Expanded(child:SegmentedButton<String>(segments:const [ButtonSegment(value:'expense',label:Text('支出')),
@@ -429,13 +449,18 @@ class _EditorState extends State<Editor>{
             Expanded(child:Text(editing?'长按排序 · 点击编辑':category==null?'选择分类':'已选 · $category',
               maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:13,color:scheme.onSurfaceVariant))),
             TextButton(onPressed:changing||dragActive?null:(){FocusScope.of(context).unfocus();setState(()=>editing=!editing);},
-              child:Text(editing?'完成':'设置')),
+              child:Text(editing?'完成':'分类设置')),
             TextButton.icon(onPressed:changing||dragActive?null:()=>custom(),icon:const Icon(Icons.add,size:18),label:const Text('自定义')),
           ])),
           Expanded(child:categoryGrid(scheme)),
           if(category!=null&&!editing)amountPanel(scheme,keyHeight,keyboardOpen),
         ]);
-      }))),
+      });
+    if(widget.onSubmit!=null)return form;
+    return PopScope(canPop:!changing&&!dragActive,child:Scaffold(
+      appBar:AppBar(title:Text(widget.initial==null?'记账':'编辑账单'),
+        leading:IconButton(tooltip:'取消',onPressed:changing||dragActive?null:()=>Navigator.pop(context),icon:const Icon(Icons.close))),
+      body:GlassBackdrop(child:SafeArea(child:form)),
     ));
   }
 }

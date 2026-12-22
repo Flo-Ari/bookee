@@ -8,6 +8,35 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:bookee/domain/cloud_selection.dart';
 import 'package:bookee/infrastructure/cloud.dart';
 import 'package:bookee/infrastructure/drive_backup.dart';
+import 'package:bookee/infrastructure/workbook.dart';
+import 'package:bookee/domain/models.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class _ArchiveFixture implements CloudArchive {
+  final items=<String,({BackupRecord record,Uint8List bytes})>{};
+  var creates=0,updates=0;
+  bool legacy=false;
+
+  @override
+  Future<List<BackupRecord>> list()async{
+    if(legacy)throw UnsupportedError('请升级 Cloudflare Worker。旧版快照可通过「恢复旧版最新备份」读取。');
+    return items.values.map((item)=>item.record).toList();
+  }
+
+  @override
+  Future<void> save(Uint8List bytes,{BackupRecord? existing})async{
+    final id=existing?.id??'fixture-${++creates}';
+    if(existing!=null){
+      if(items[id]?.record.etag!=existing.etag)throw StateError('备份已变更，请重新打开列表并选择');
+      updates++;
+    }
+    items[id]=(record:BackupRecord(id,'revision-$creates-$updates',DateTime(2026,12,22,16,updates)),bytes:bytes);
+  }
+
+  @override
+  Future<Uint8List> restore(BackupRecord record)async=>items[record.id]!.bytes;
+}
 
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -64,6 +93,9 @@ void main(){
         {BackupProvider.googleDrive,BackupProvider.oneDrive});
       expect(tester.widget<SwitchListTile>(google).value,true);
       expect(tester.widget<SwitchListTile>(one).value,true);
+      expect(find.text('上传新文件'),findsWidgets);
+      expect(find.textContaining('替换已有文件请在'),findsWidgets);
+      expect(find.byKey(const ValueKey('open-cloud-backup')),findsNothing);
       await tester.ensureVisible(google);await tester.tap(find.descendant(of:google,matching:find.byType(Switch)));await tester.pumpAndSettle();
       expect(CloudSelection.read(await db.preference(CloudSelection.key)).enabled,{BackupProvider.oneDrive});
     }finally{
@@ -72,6 +104,90 @@ void main(){
       debugDefaultTargetPlatformOverride=null;
       messenger.setMockMethodCallHandler(DriveBackup.channel,null);
     }
+  });
+  testWidgets('ordinary cloud backup creates once, updates the same slot and restores', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,1200));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    final archive=_ArchiveFixture();
+    await tester.pumpWidget(LedgerApp(store,previewArchive:archive));await tester.pumpAndSettle();
+    await tester.tap(find.text('设置'));await tester.pumpAndSettle();
+    Future<void> tapText(String label)async{
+      await tester.tap(find.text(label));await tester.pumpAndSettle();
+    }
+    Future<void> open()async{
+      final button=find.byKey(const ValueKey('open-cloud-backup'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);await tester.pumpAndSettle();
+    }
+    await open();
+    expect(find.text('更新最近备份'),findsNothing);
+    await tapText('新建备份');await tapText('确认');
+    final id=archive.items.keys.single;
+    expect(archive.creates,1);
+    await store.save(LedgerEntry(id:'changed',type:'expense',category:'餐饮',date:dateKey(DateTime.now()),cents:1234,note:''));
+    await open();
+    expect(find.text('新建备份'),findsOneWidget);
+    await tapText('更新最近备份');
+    expect(find.textContaining(id.substring(id.length-6)),findsOneWidget);
+    await tapText('确认');
+    expect(archive.items.keys,[id]);
+    expect((archive.creates,archive.updates),(1,1));
+    expect(LedgerWorkbook.decode(archive.items[id]!.bytes).entries.single.cents,1234);
+    await store.remove('changed');
+    final restore=find.text('恢复备份');
+    await tester.ensureVisible(restore);await tapText('恢复备份');
+    await tester.tap(find.textContaining(id.substring(id.length-6)));await tester.pump();
+    await tester.pump(const Duration(milliseconds:350));
+    await tapText('确认');
+    expect((await store.snapshot()).entries.single.id,'changed');
+    expect(archive.items.keys,[id]);
+  });
+
+  testWidgets('ambiguous snapshots require a selection and a legacy backend offers guidance', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,1200));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    final archive=_ArchiveFixture();
+    final data=LedgerWorkbook.encode(await store.snapshot());
+    await archive.save(data);await archive.save(data);
+    await tester.pumpWidget(LedgerApp(store,previewArchive:archive));await tester.pumpAndSettle();
+    await tester.tap(find.text('设置'));await tester.pumpAndSettle();
+    final button=find.byKey(const ValueKey('open-cloud-backup'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);await tester.pumpAndSettle();
+    expect(find.text('更新最近备份'),findsNothing);
+    await tester.tap(find.text('选择要更新的备份'));await tester.pumpAndSettle();
+    expect(find.textContaining('ture-1'),findsOneWidget);
+    expect(find.textContaining('ture-2'),findsOneWidget);
+    Navigator.of(tester.element(find.byType(SimpleDialog))).pop();await tester.pumpAndSettle();
+    expect(archive.updates,0);
+    archive.legacy=true;
+    await tester.tap(button);await tester.pumpAndSettle();
+    expect(find.text('云备份服务需要升级'),findsOneWidget);
+    expect(find.textContaining('恢复旧版最新备份'),findsOneWidget);
+    expect(find.text('新建备份'),findsNothing);
+    expect((archive.creates,archive.updates),(2,0));
+  });
+
+  test('old Worker read and stale update have no create fallback',()async{
+    FlutterSecureStorage.setMockInitialValues({'backup_url':'https://fixture.invalid','backup_token':'fixture-token'});
+    final requests=<http.Request>[];
+    await http.runWithClient(()async{
+      const archive=WorkerCloudArchive();
+      await expectLater(archive.list(),throwsUnsupportedError);
+      final item=BackupRecord('b-example','"revision-1"',DateTime(2026));
+      await expectLater(archive.save(Uint8List.fromList([1]),existing:item),throwsStateError);
+    },()=>MockClient((request)async{
+      requests.add(request);
+      return http.Response('',request.method=='GET'?404:412);
+    }));
+    expect(requests.map((request)=>request.method),['GET','PUT']);
+    expect(requests.map((request)=>request.url.path),['/backups','/backups/b-example']);
+    expect(requests.last.headers['If-Match'],'"revision-1"');
+    expect(requests.last.headers['If-None-Match'],isNull);
   });
   test('bounded restore rejects missing, truncated and oversized input',()async{
     expect(await CloudBackup.readBackupBytes(Stream.value([1,2,3]),contentLength:3),[1,2,3]);

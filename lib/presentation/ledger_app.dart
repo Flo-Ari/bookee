@@ -41,13 +41,16 @@ part 'book_widgets.dart';
 part 'celebration.dart';
 part 'currency_widgets.dart';
 
-const accent=Color(0xFF575757);
+const appName='小书账本';
+
+enum _HomeTab { entry, records, overview, other, settings }
+enum _CloudBackupChoice { updateLatest, chooseExisting, create }
 
 Future<void> startApp() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db=LedgerDatabase();
   try { await db.open(); final audio=EntryAudio(); audio.prepare(); runApp(LedgerApp(db,feedback:audio.play,unlockAudio:audio.unlock)); }
-  catch(e) { runApp(MaterialApp(theme:bookeeTheme(Brightness.light),darkTheme:bookeeTheme(Brightness.dark),home:Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Text('数据库打开失败：$e')))))); }
+  catch(e) { runApp(MaterialApp(title:appName,theme:bookeeTheme(Brightness.light),darkTheme:bookeeTheme(Brightness.dark),home:Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Text('数据库打开失败：$e')))))); }
 }
 
 class LedgerApp extends StatefulWidget {
@@ -66,7 +69,7 @@ class _LedgerAppState extends State<LedgerApp>{
   @override void initState(){super.initState();widget.db.preference('theme').then((v){if(mounted)setState(()=>mode=ThemeMode.values.firstWhere((m)=>m.name==v,orElse:()=>ThemeMode.system));});}
   ThemeData theme(Brightness brightness)=>widget.themeBuilder?.call(brightness)??bookeeTheme(brightness);
   @override Widget build(BuildContext context)=>MaterialApp(
-    title:'小书记账',debugShowCheckedModeBanner:false,locale:const Locale('zh','CN'),
+    title:appName,debugShowCheckedModeBanner:false,locale:const Locale('zh','CN'),
     supportedLocales:const [Locale('zh','CN'),Locale('en','US')],localizationsDelegates:GlobalMaterialLocalizations.delegates,
     theme:theme(Brightness.light),darkTheme:theme(Brightness.dark),themeMode:mode,
     home:Home(books,feedback:widget.feedback,unlockAudio:widget.unlockAudio,previewArchive:widget.previewArchive,previewMarket:widget.previewMarket,
@@ -89,6 +92,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<LedgerBook> books=[];
   int celebration=0;
   bool celebrating=false;
+  int entryVisit=0;
+  bool entryOpened=false;
   String get bookName=>books.where((b)=>b.id==widget.db.active).firstOrNull?.name??'默认账本';
   @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&!busy){_load();loadCloudSettings();}}
   @override void dispose(){WidgetsBinding.instance.removeObserver(this);super.dispose();}
@@ -101,7 +106,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
   LedgerSnapshot? data;
   AssetTotals assetTotals=AssetTotals.zero;
-  int page=0;
+  _HomeTab page=_HomeTab.entry;
   DateTime dailyMonth=DateTime(DateTime.now().year,DateTime.now().month);
   String recordCategory='',recordType='';
   LedgerPeriod? recordPeriod;
@@ -117,6 +122,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await action(()async{await widget.db.setPreference('hide_totals',value?'on':'off');if(mounted)setState(()=>hideTotals=value);});
   }
   void entryCue(EntryCue cue){if(soundEnabled)widget.feedback(cue);}
+  void openEntryCue(){
+    if(entryOpened)return;
+    entryOpened=true;
+    if(soundEnabled)widget.unlockAudio?.call();
+    entryCue(EntryCue.open);
+  }
+
+  void selectTab(_HomeTab tab){
+    if(page==tab)return;
+    FocusScope.of(context).unfocus();
+    setState((){
+      if(page==_HomeTab.entry){entryVisit++;celebrating=false;entryOpened=false;}
+      page=tab;
+    });
+    if(tab==_HomeTab.entry&&data!=null)openEntryCue();
+  }
   final reminder=LedgerReminder();
   String reminderTime='';
   Future<void> configureReminder() async {
@@ -160,22 +181,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await showGlassDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(title),content:Text(description),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('取消')),
       FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('确认'))]))??false;
-  Future<void> edit([LedgerEntry? initial,DateTime? date]) async {
+  Future<void> edit(LedgerEntry initial) async {
     if(data==null||busy)return;
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
-    if(initial==null)entryCue(EntryCue.open);
-    final route=MaterialPageRoute<LedgerEntry>(fullscreenDialog:true,
-      builder:(c)=>Editor(data!,LedgerService(widget.db),initial:initial,initialDate:date,feedback:entryCue,
-        onSaveGesture:(){if(soundEnabled)widget.unlockAudio?.call();}));
-    final result=await Navigator.of(context).push<LedgerEntry>(route);
-    // Wait until the editor is completely offscreen so its exit animation cannot cover the burst.
-    await route.completed;
+    final result=await Navigator.of(context).push<LedgerEntry>(MaterialPageRoute(fullscreenDialog:true,
+      builder:(c)=>Editor(data!,LedgerService(widget.db),initial:initial,feedback:entryCue,
+        onSaveGesture:(){if(soundEnabled)widget.unlockAudio?.call();})));
     if(!mounted)return;
     if(result!=null) await action(()async{
       await widget.db.save(result);entryCue(EntryCue.complete);
       await _load();
-      if(mounted)setState((){celebration++;celebrating=true;});
     });else await _load();
+  }
+  Future<void> submitEntry(LedgerEntry entry) async {
+    if(busy)throw StateError('请稍后重试');
+    final visit=entryVisit;
+    setState(()=>busy=true);
+    try{
+      await widget.db.save(entry);
+      if(!mounted)return;
+      entryCue(EntryCue.complete);
+      await _load();
+      if(mounted&&page==_HomeTab.entry&&entryVisit==visit){
+        setState((){celebration++;celebrating=true;});
+      }
+    }finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> delete(LedgerEntry e) async {
     await action(()async{await widget.db.remove(e.id);await _load();notice('已删除');});
@@ -188,7 +218,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final bytes=LedgerWorkbook.encode(await widget.db.fullSnapshot());
     final name='账本_${DateTime.now().millisecondsSinceEpoch}.xlsx';
     await Share.shareXFiles([XFile.fromData(bytes,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name:name)],
-      fileNameOverrides:[name],text:'小书记账 Excel 备份',sharePositionOrigin:shareOrigin);
+      fileNameOverrides:[name],text:'$appName Excel 备份',sharePositionOrigin:shareOrigin);
   });
   Future<void> restore(Uint8List bytes) async {
     final s=LedgerWorkbook.decode(bytes);
@@ -305,34 +335,75 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     });
   }
 
-  String backupLabel(BackupRecord backup)=> backup.id=='latest'?'旧版最新备份':
-    '${backup.modifiedAt.toLocal().toString().substring(0,19)} · ${backup.id.substring(max(0,backup.id.length-6))}';
+  String backupLabel(BackupRecord backup){
+    final time=backup.modifiedAt.toLocal().toString().substring(0,19);
+    final id=backup.id=='latest'?'旧版最新备份':backup.id.substring(max(0,backup.id.length-6));
+    return '$time · $id';
+  }
 
-  Future<void> chooseCloudArchive({required bool update}) async {
-    BackupRecord? selected;
+  Future<BackupRecord?> pickCloudBackup(List<BackupRecord> records,String title) =>
+    showGlassDialog<BackupRecord>(context:context,builder:(c)=>SimpleDialog(title:Text(title),children:[
+      if(records.isEmpty)const SimpleDialogOption(child:Text('还没有备份')),
+      for(final backup in records)SimpleDialogOption(onPressed:()=>Navigator.pop(c,backup),child:Text(backupLabel(backup))),
+    ]));
+
+  Future<List<BackupRecord>?> listCloudBackups() async {
+    List<BackupRecord>? records;
+    UnsupportedError? unsupported;
     await action(()async{
-      final records=await archive.list();
-      if(!mounted)return;
-      selected=await showGlassDialog<BackupRecord>(context:context,builder:(c)=>SimpleDialog(
-        title:Text(update?'选择要更新的备份':'选择要恢复的备份'),
-        children:[
-          if(records.isEmpty)const SimpleDialogOption(child:Text('还没有备份')),
-          for(final backup in records)SimpleDialogOption(onPressed:()=>Navigator.pop(c,backup),child:Text(backupLabel(backup))),
-        ],
-      ));
+      try{
+        records=(await archive.list()).toList()..sort((a,b)=>b.modifiedAt.compareTo(a.modifiedAt));
+      }on UnsupportedError catch(e){
+        unsupported=e;
+      }
     });
-    final record=selected;
-    if(!mounted||record==null)return;
-    if(update){await saveCloudArchive(record);}
-    else{await action(()async{await restore(await archive.restore(record));});}
+    if(mounted&&unsupported!=null)await showGlassDialog<void>(context:context,builder:(dialog)=>AlertDialog(
+      title:const Text('云备份服务需要升级'),content:Text(unsupported!.message??''),
+      actions:[TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('知道了'))],
+    ));
+    return records;
+  }
+
+  Future<void> openCloudBackup() async {
+    final records=await listCloudBackups();
+    if(!mounted||records==null)return;
+    final recent=records.isNotEmpty&&(records.length==1||records.first.modifiedAt.isAfter(records[1].modifiedAt))
+      ?records.first:null;
+    final choice=await showGlassDialog<_CloudBackupChoice>(context:context,builder:(dialog)=>SimpleDialog(
+      title:const Text('Cloudflare 备份'),children:[
+        if(records.isEmpty)const SimpleDialogOption(child:Text('还没有备份，可新建第一份。')),
+        if(recent!=null)SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.updateLatest),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('更新最近备份',style:TextStyle(fontWeight:FontWeight.w600)),Text(backupLabel(recent)),
+          ])),
+        if(records.isNotEmpty&&(recent==null||records.length>1))
+          SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.chooseExisting),
+            child:Text(recent==null?'选择要更新的备份':'选择其他备份')),
+        SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.create),child:const Text('新建备份')),
+      ],
+    ));
+    if(!mounted)return;
+    if(choice==_CloudBackupChoice.create){await saveCloudArchive();return;}
+    final target=switch(choice){
+      _CloudBackupChoice.updateLatest=>recent,
+      _CloudBackupChoice.chooseExisting=>await pickCloudBackup(records,'选择要更新的备份'),
+      _=>null,
+    };
+    if(mounted&&target!=null)await saveCloudArchive(target);
+  }
+
+  Future<void> restoreCloudArchive() async {
+    final records=await listCloudBackups();
+    if(!mounted||records==null)return;
+    final record=await pickCloudBackup(records,'选择要恢复的备份');
+    if(mounted&&record!=null)await action(()async{await restore(await archive.restore(record));});
   }
 
   Future<void> uploadCloud(BackupProvider p)async{
     if(!cloudSelection.enabled.contains(p)||busy)return;
-    if(p==BackupProvider.cloudflare){await saveCloudArchive();return;}
-    if(!await confirm('备份到 ${p.label}？',androidCloud?
-      '将完整账本交给${p.label}，请在云盘界面选择账号、确认上传。':
-      '请在系统分享菜单中选择${p.label}，再确认账号及上传。'))return;
+    if(!await confirm('上传新备份到 ${p.label}？',androidCloud?
+      '将完整账本作为新文件交给${p.label}。请在云盘界面确认账号和上传；如需替换已有文件，请在云盘中操作。':
+      '请在系统分享菜单中选择${p.label}并确认上传。替换已有文件由云盘管理。'))return;
     await action(()async{
       final bytes=LedgerWorkbook.encode(await widget.db.fullSnapshot());
       if(bytes.isEmpty||bytes.length>DriveBackup.maxSize)throw StateError('备份文件为空或超过20 MB');
@@ -363,9 +434,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
   Widget cloudProviderRow(BackupProvider p){
     final enabled=cloudSelection.enabled.contains(p);
-    final canUse=p.isDrive?(!androidCloud||cloudAvailable[p]==true):cloudConfigured;
+    final canUse=p.isDrive?(androidCloud?cloudAvailable[p]==true:AppUpdater.isIOS):cloudConfigured;
     final status=p.isDrive?
-      (androidCloud?(!cloudAvailable.containsKey(p)?'正在检测云盘应用':canUse?'云盘已安装 · 账号在云盘中选择':'未安装云盘应用'):'账号及授权由云盘管理'):
+      (androidCloud?(!cloudAvailable.containsKey(p)?'正在检测云盘应用':canUse?'云盘已安装 · 账号在云盘中选择':'未安装云盘应用'):
+        canUse?'账号及授权由云盘管理':'当前平台可打开云盘手动管理文件'):
       (cloudConfigured?'已配置连接':'未配置连接');
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SwitchListTile(key:ValueKey('cloud-provider-${p.name}'),contentPadding:EdgeInsets.zero,
@@ -375,10 +447,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if(enabled)...[
         if(cloudActivity[p]!=null)Padding(padding:const EdgeInsets.only(left:4,bottom:4),
           child:Text(cloudActivity[p]!,style:Theme.of(context).textTheme.bodySmall)),
+        if(p.isDrive)Text('本应用可上传新文件。替换已有文件请在${p.label}中操作。',style:Theme.of(context).textTheme.bodySmall),
         Wrap(spacing:4,runSpacing:0,children:[
           TextButton(onPressed:busy?null:(p.isDrive?()=>openDrive(p):configureCloudflare),child:Text(p.isDrive?'打开云盘':'配置连接')),
           if(p.isDrive)...[
-            TextButton(onPressed:busy||!canUse?null:()=>uploadCloud(p),child:const Text('备份')),
+            TextButton(onPressed:busy||!canUse?null:()=>uploadCloud(p),child:const Text('上传新文件')),
             TextButton(onPressed:busy||!canUse?null:()=>restoreCloud(p),child:const Text('恢复')),
           ]else...[
             ...cloudArchiveActions(canUse),
@@ -389,9 +462,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ]);
   }
   List<Widget> cloudArchiveActions(bool canUse)=>[
-    TextButton(onPressed:busy||!canUse?null:()=>saveCloudArchive(),child:const Text('新建备份')),
-    TextButton(onPressed:busy||!canUse?null:()=>chooseCloudArchive(update:true),child:const Text('更新现有备份')),
-    TextButton(onPressed:busy||!canUse?null:()=>chooseCloudArchive(update:false),child:const Text('恢复备份')),
+    FilledButton.icon(key:const ValueKey('open-cloud-backup'),onPressed:busy||!canUse?null:openCloudBackup,
+      icon:const Icon(Icons.backup_outlined),label:const Text('备份')),
+    TextButton(onPressed:busy||!canUse?null:restoreCloudArchive,child:const Text('恢复备份')),
   ];
   UpdateManifest? cachedUpdate;
   Future<void> loadUpdateCache()async{
@@ -433,19 +506,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       value:(dark?SystemUiOverlayStyle.light:SystemUiOverlayStyle.dark).copyWith(
         statusBarColor:Colors.transparent,systemNavigationBarColor:theme.scaffoldBackgroundColor,
         systemNavigationBarIconBrightness:dark?Brightness.light:Brightness.dark),
-      child:GlassBackdrop(child:Stack(fit:StackFit.expand,children:[Scaffold(backgroundColor:Colors.transparent,
+      child:GlassBackdrop(child:Scaffold(backgroundColor:Colors.transparent,
       body:CurrencyScope(code:data?.baseCurrency??'CNY',child:TotalsVisibility(hidden:hideTotals,child:SafeArea(bottom:false,child:data==null
         ? Center(child:error==null?const CircularProgressIndicator():Text('读取失败：$error'))
         : Column(children:[
-          if(page<=2)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,2),child:Row(children:[
+          if(page!=_HomeTab.settings)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,2),child:Row(children:[
             TextButton.icon(key:const ValueKey('book-selector'),onPressed:busy?null:manageBooks,icon:const Icon(Icons.book_outlined,size:18),label:Text(bookName)),
             const Spacer(),
           ])),
-          Expanded(child:IndexedStack(index:page,children:[
+          Expanded(child:IndexedStack(index:page.index,children:[
+          ClipRect(key:const ValueKey('entry-tab-content'),child:Stack(fit:StackFit.expand,children:[
+            Listener(onPointerDown:(_)=>openEntryCue(),child:Editor(data!,LedgerService(widget.db),
+              key:ValueKey('entry-${widget.db.active}'),onSubmit:submitEntry,
+              feedback:(cue){openEntryCue();entryCue(cue);},
+              onSaveGesture:(){if(soundEnabled)widget.unlockAudio?.call();})),
+            if(page==_HomeTab.entry&&celebrating)Positioned.fill(child:Celebration(
+              key:ValueKey('celebration-$celebration'),reducedMotion:MediaQuery.of(context).disableAnimations,
+              onEnd:(){if(mounted)setState(()=>celebrating=false);},
+            )),
+          ])),
           RecordsPane(data!,key:ValueKey(recordScope),initialType:recordType,initialCategory:recordCategory,initialPeriod:recordPeriod,
             onEdit:edit,onDelete:delete,onToggleTotals:()=>toggleTotals(!hideTotals)),
           overview(),
-          OtherPane(data!,assetTotals:assetTotals,onAssets:busy?null:editAssets,onMarket:busy?null:editMarketHoldings,
+          OtherPane(data!,assetTotals:assetTotals,onAssets:busy?null:editAssets,
             onSave:(b)=>action(()async{await widget.db.saveBudget(b);await _load();notice('预算已保存');}),
             onDelete:(b)async{if(await confirm('删除预算？','仅移除预算，不影响账单。'))await action(()async{
               await widget.db.removeBudget(b.month,b.category);await _load();notice('预算已删除');});},
@@ -454,49 +537,38 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               await widget.db.removeAnnualBudget(b.year,b.category);await _load();notice('预算已删除');});}),
           settings(),
         ]))])))),
-      floatingActionButton:page<=1&&data!=null?FloatingActionButton.extended(
-        onPressed:busy?null:()=>edit(),
-        icon:const Icon(Icons.add),label:const Text('记一笔')):null,
-      bottomNavigationBar:GlassPanel(margin:const EdgeInsets.fromLTRB(8,0,8,3),radius:28,child:NavigationBar(selectedIndex:page,
-        onDestinationSelected:(v)=>setState(()=>page=v),
+      bottomNavigationBar:GlassPanel(margin:const EdgeInsets.fromLTRB(8,0,8,3),radius:28,child:NavigationBar(selectedIndex:page.index,
+        onDestinationSelected:(v)=>selectTab(_HomeTab.values[v]),
         destinations:const [
+          NavigationDestination(icon:Icon(Icons.edit_note_outlined),selectedIcon:Icon(Icons.edit_note),label:'记账'),
           NavigationDestination(icon:Icon(Icons.receipt_long_outlined),selectedIcon:Icon(Icons.receipt_long),label:'明细'),
           NavigationDestination(icon:Icon(Icons.insights_outlined),selectedIcon:Icon(Icons.insights),label:'概览'),
           NavigationDestination(icon:Icon(Icons.widgets_outlined),selectedIcon:Icon(Icons.widgets),label:'其他'),
           NavigationDestination(icon:Icon(Icons.settings_outlined),selectedIcon:Icon(Icons.settings),label:'设置'),
         ])),
-      ),
-      if(celebrating)Positioned.fill(child:Celebration(key:ValueKey('celebration-$celebration'),reducedMotion:MediaQuery.of(context).disableAnimations,onEnd:(){
-        if(mounted)setState(()=>celebrating=false);
-      })),
-    ])));
+      )));
   }
 
-  Future<void> editAssets() async {
-    final next=await showGlassDialog<AssetTotals>(context:context,builder:(_)=>CurrencyScope(code:data?.baseCurrency??'CNY',child:AssetTotalsDialog(assetTotals)));
-    if(next==null||!mounted)return;
-    await action(()async{
-      await LedgerService(widget.db).saveAssetTotals(next);
-      await _load();
-      notice('资产已保存');
-    });
-  }
-
-  Future<void> editMarketHoldings() async {
+  Future<void> editAssets(MarketSymbol? initial) async {
     final ledger=data!;
-    final holdings=await showGlassDialog<List<MarketHolding>>(context:context,builder:(_)=>_MarketHoldingsDialog(
-      ledger.holdings??[],ledger.baseCurrency,refresh:widget.previewMarket??MarketPrices.refresh,
+    final next=await showGlassDialog<_AssetChange>(context:context,builder:(_)=>_AssetEntryDialog(
+      assetTotals,ledger.holdings??[],ledger.baseCurrency,initial:initial,refresh:widget.previewMarket??MarketPrices.refresh,
       configureEtf:kIsWeb?null:()async{
         final token=await showGlassDialog<String>(context:context,builder:(_)=>const _EtfKeyDialog());
         if(token!=null&&mounted)await action(()=>MarketPrices.setEtfKey(token));
       },
     ));
-    if(holdings==null||!mounted)return;
-    await action(()async{await widget.db.saveHoldings(holdings);await _load();notice('持仓已保存');});
+    if(next==null||!mounted)return;
+    await action(()async{
+      if(next.totals case final totals?)await LedgerService(widget.db).saveAssetTotals(totals);
+      if(next.holdings case final holdings?)await widget.db.saveHoldings(holdings);
+      await _load();
+      notice('资产已保存');
+    });
   }
 
   void openBill(LedgerPeriod p)=>setState((){
-    recordCategory='';recordType='';recordPeriod=p;recordScope++;page=0;
+    recordCategory='';recordType='';recordPeriod=p;recordScope++;page=_HomeTab.records;
   });
 
   Widget billContent(LedgerSnapshot s){
@@ -589,7 +661,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ])),
       if(rows.isEmpty) const Empty(icon:Icons.bar_chart_rounded,text:'本周期还没有记录。可在设置页导入 Excel 或直接记一笔。'),
       for(final row in rows) InkWell(onTap:()=>setState((){
-        recordCategory=row.key;recordType=type;recordPeriod=period;recordScope++;page=0;
+        recordCategory=row.key;recordType=type;recordPeriod=period;recordScope++;page=_HomeTab.records;
       }),borderRadius:BorderRadius.circular(16),child:CategoryRow(name:row.key,icon:s.icon(type,row.key),cents:row.value,percent:row.value/total*100,max:rows.first.value)),
     ]);
   }
