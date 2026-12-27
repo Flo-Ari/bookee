@@ -26,9 +26,9 @@ class MarketPrices {
       await _storage.read(key: _crypto)==CryptoQuotes.coinbase.name
           ? CryptoQuotes.coinbase : CryptoQuotes.coinMetrics;
   static Future<void> setCryptoProvider(CryptoQuotes provider) => _storage.write(key:_crypto,value:provider.name);
-  static Future<bool> hasEtfKey() async => (await _storage.read(key:_key))?.isNotEmpty??false;
+  static Future<bool> hasEodhdKey() async => (await _storage.read(key:_key))?.isNotEmpty??false;
 
-  static Future<void> setEtfKey(String token) async {
+  static Future<void> setEodhdKey(String token) async {
     if (token.trim().isEmpty) {
       await _storage.delete(key: _key);
       return;
@@ -40,13 +40,19 @@ class MarketPrices {
 
   static Future<MarketMark> refresh(MarketSymbol symbol, String base,
       {http.Client? client,
-      Future<String?> Function()? readEtfKey,
+      Future<String?> Function()? readEodhdKey,
       CryptoQuotes? crypto,
       MarketFx fetchFx = ExchangeRates.fetch}) async {
     final c = client ?? http.Client();
     try {
       final MarketQuote quote;
-      if (!symbol.isEtf && (crypto??await cryptoProvider())==CryptoQuotes.coinMetrics) {
+      if (symbol.usesEodhd) {
+        final key = await (readEodhdKey?.call() ?? _storage.read(key: _key));
+        if (key == null || key.isEmpty) {
+          throw StateError('请在 MDP 配置个人 EODHD 密钥，或手动录入参考价');
+        }
+        quote = await _usQuote(c, symbol, key);
+      } else if ((crypto??await cryptoProvider())==CryptoQuotes.coinMetrics) {
         final data = await _get(
             c,
             Uri.https('community-api.coinmetrics.io',
@@ -60,36 +66,38 @@ class MarketPrices {
         if (item['asset'] != symbol.name) throw const FormatException('报价代码不匹配');
         quote = MarketQuote(item['ReferenceRateUSD'] as String,
             DateTime.parse(item['time'] as String), MarketSource.coinMetrics);
-      } else if(!symbol.isEtf){
+      } else {
         final item=await _get(c,Uri.https('api.exchange.coinbase.com','/products/${symbol.ticker}-USD/ticker')) as Map<String,dynamic>;
         quote=MarketQuote(item['price'] as String,DateTime.parse(item['time'] as String),MarketSource.coinbase);
-      } else {
-        final key = await (readEtfKey?.call() ?? _storage.read(key: _key));
-        if (key == null||key.isEmpty) throw StateError('请在 MDP 配置个人 EODHD 密钥，或手动录入参考价');
-        quote=await _etf(c,symbol,key);
       }
       return await value(quote, base, fetchFx: fetchFx);
     } on _QuoteHttpError catch(e){
       if(e.status==429)throw StateError('行情请求达到服务商限额');
       if(e.status==401||e.status==403)throw StateError('行情授权失败，请检查 MDP 配置');
+      if(e.status==402&&symbol.usesEodhd)throw StateError('当前 EODHD 套餐无此报价权限，可手动录入参考价');
+      if(e.status==404&&symbol.usesEodhd)throw StateError('该代码暂无报价，可手动录入参考价');
       throw StateError('报价服务暂不可用');
     } finally {
       if (client == null) c.close();
     }
   }
 
-  static Future<MarketQuote> _etf(http.Client client,MarketSymbol symbol,String key)async{
+  static Future<MarketQuote> _usQuote(http.Client client,MarketSymbol symbol,String key)async{
     final ticker='${symbol.ticker}.US';
     try{
       final item=await _get(client,Uri.https('eodhd.com','/api/real-time/$ticker',{'api_token':key,'fmt':'json'})) as Map<String,dynamic>;
-      if(item['code']!=ticker||item['timestamp'] is! int)throw const FormatException('报价代码或时间无效');
-      return MarketQuote(item['close'].toString(),DateTime.fromMillisecondsSinceEpoch((item['timestamp'] as int)*1000,isUtc:true),MarketSource.eodhd);
+      if(item['code']!=ticker)throw const FormatException('报价代码不匹配');
+      final close=item['close'],timestamp=item['timestamp'];
+      if(close!=null&&close!='NA'&&timestamp!=null&&timestamp!='NA'){
+        if(timestamp is! int||timestamp<=0)throw const FormatException('报价时间无效');
+        return MarketQuote(close.toString(),DateTime.fromMillisecondsSinceEpoch(timestamp*1000,isUtc:true),MarketSource.eodhd);
+      }
     }on _QuoteHttpError catch(e){
-      if(![402,403].contains(e.status))rethrow;
+      if(![402,403,404].contains(e.status))rethrow;
     }
     final start=DateTime.now().toUtc().subtract(const Duration(days:14)).toIso8601String().substring(0,10);
     final history=await _get(client,Uri.https('eodhd.com','/api/eod/$ticker',{'api_token':key,'fmt':'json','from':start,'order':'d'})) as List;
-    if(history.isEmpty)throw StateError('没有可用的收盘价');
+    if(history.isEmpty)throw StateError('没有可用的收盘价，可手动录入参考价');
     final latest=history.first as Map<String,dynamic>;
     final date=DateTime.parse('${latest['date']}T00:00:00Z');
     return MarketQuote(latest['close'].toString(),date,MarketSource.eodhdClose);

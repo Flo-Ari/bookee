@@ -201,6 +201,9 @@ Future<MarketMark> _previewMarket(MarketSymbol symbol, String base) async {
     MarketSymbol.spy => '500',
     MarketSymbol.qqq => '450',
     MarketSymbol.usdt => '0.9985',
+    MarketSymbol.nvda => '200',
+    MarketSymbol.tsla => '410',
+    MarketSymbol.spcx => '160',
   };
   final now = DateTime.now();
   return MarketPrices.value(MarketQuote(price, now, MarketSource.preview), base,

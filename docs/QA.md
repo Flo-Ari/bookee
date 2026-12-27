@@ -31,8 +31,9 @@ python3 tools/preview_theme.py
 用「紧凑 · 360×640」和「常规 · 420×740」切换预览尺寸。页面默认进入「记账」，横滑可切到相邻标签。点分类后可用金额左侧的黑色三角收起数字键盘，重新点三角或分类打开。开启换算后，原币种行固定在数字键上方，默认 USD。点原币种可在至少三行高的弹层中滚动选择。成功保存后的彩纸只显示在记账标签。换算使用公开汇率，断网时可通过刷新按钮重试。
 
 - 「设置」→「云备份 · 模拟数据」→「备份」→「新建备份」。修改模拟账本，再从「备份」选「更新最近备份」或「更新上次备份」，核对日期和尾号。更新后通过「恢复备份」检查原快照。预览刷新会重置内存备份。真机的私有 Cloudflare 连接需要支持列表及写入回执的 Worker。Google Drive 和 OneDrive 的实际保存及替换由各自云盘核对。
-- 冷启动音效可在刷新后直接选分类、输入金额、添加备注并保存。首次交互恢复浏览器音频上下文，保存完成后才触发完成音。浏览器和设备的系统静音仍生效。[浏览器音频播放规则](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices)
+- 冷启动音效可在刷新后直接选分类、输入金额、添加备注并保存。首次交互恢复浏览器音频上下文，保存完成后才触发完成音。浏览器的音频策略仍生效。[浏览器音频播放规则](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices)
 - 「其他」→「记资产」直接选择项目。流动资金、银行存款、房产、其他资产和其他负债各有独立金额。USDT、BTC、SPY 和 QQQ 按用户输入的数量及单价估值。通过「MDP」管理行情来源，点「更新」刷新可用报价。刷新失败保留先前报价，没有估值的项目显示「估值不可用」。预览使用模拟报价。
+- 在资产选择面板向下滚动可选 NVDA、TSLA 和 SPCX。输入小数数量，点「刷新报价」验证估值，或手动录入带日期的 USD 参考价。含任一新持仓的 XLSX v10 可在当前版本恢复。
 
 采用试选配色时，在 `lib/presentation/glass_theme.dart` 的 `bookeeTheme` 中更新 `appBackground` 的默认颜色，在 `tools/brand_icon.py` 中更新 `BACKGROUND`，然后运行 `python3 tools/brand_icon.py`。
 脚本会更新 iOS 和 SideStore 使用的 `branding/bookee-icon.png`，并刷新已生成的 Android 及 Web 图标。重新启动主题预览会载入新的默认配色。继续修改界面组件时，使用上面的 `flutter run -d chrome` 热重载流程。
@@ -47,6 +48,8 @@ flutter run -d <emulator-id>
 ```
 这里验证实际 SQLite、重启后数据保存、飞行模式、导入导出、APK 覆盖升级、系统授权弹窗；模拟器和手机仍存在厂商差异。应使用测试账本，不上传真实记录。
 
+真机音效检查时，开启「设置 → 记账音效」，先把手机设为铃声静音并保留媒体音量，冷启动后选择分类并保存一笔模拟记账。首开和保存成功应有音效，媒体音量为零或应用音效关闭时应无声。Android 音量键应调媒体音量。iOS 前台音效应能与其他应用音频混播。浏览器预览可检查音效开关和首手势，不能模拟实体静音开关。[Android 媒体音量](https://developer.android.com/media/platform/output) · [iOS Playback](https://developer.apple.com/documentation/AVFAudio/AVAudioSession/Category-swift.struct/playback)
+
 ## C. 每版自动化
 - flutter analyze --no-fatal-infos
 - flutter test（金额、周期统计、Excel 往返、更新清单、基础记账 UI）
@@ -58,7 +61,7 @@ flutter run -d <emulator-id>
 
 - CM 提供 BTC 和 USDT 的 USD 分钟参考价。社区 API 无需密钥，通用限制为每 IP 每 6 秒 10 次。参考价适用于估值，界面保留报价时间。[Coin Metrics 社区说明](https://github.com/coinmetrics/product-docs/blob/master/docs/packages/coin-metrics-community-data.md) · [API 限额](https://github.com/coinmetrics/product-docs/blob/master/docs/access-our-data/api/README.md)
 - CB 使用 Coinbase Exchange 公开产品 ticker 的最近一笔 USD 成交。BTC-USD 与 USDT-USD 支持无密钥查询。公开 REST 限制为每 IP 每秒 10 次，并允许小幅突发。[产品 ticker](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-ticker) · [REST 限额](https://docs.cdp.coinbase.com/exchange/introduction/rate-limits-overview)
-- EODHD 支持 SPY 与 QQQ，需使用自己的免费个人密钥，免费计划每天 20 次。若该密钥有 `Live` 权限，返回延迟约 15–20 分钟的行情。有限权限时尝试收盘价。MDP 密钥只存本机安全存储。预览使用模拟行情。[计划](https://eodhd.com/help/plans) · [延迟报价](https://eodhd.com/financial-apis/live-ohlcv-stocks-api) · [限额](https://eodhd.com/financial-apis/api-limits)
+- EODHD 支持 SPY、QQQ、NVDA、TSLA 和 SPCX。需使用自己的个人密钥，免费计划每天 20 次，支持可用收盘价。有延迟行情权限时可取约 15–20 分钟延迟的报价。MDP 密钥只存本机安全存储。SPCX 对应 SpaceX 直接上市的 A 类普通股。预览使用模拟行情。[计划](https://eodhd.com/help/plans) · [延迟报价](https://eodhd.com/financial-apis/live-ohlcv-stocks-api) · [收盘价](https://eodhd.com/financial-apis/api-for-historical-data-and-volumes) · [SpaceX 上市信息](https://ir.spacex.com/faqs-and-contact/) · [EODHD NVDA.US](https://eodhd.com/financial-summary/NVDA.US) · [EODHD TSLA.US](https://eodhd.com/financial-summary/TSLA.US) · [EODHD SPCX.US](https://eodhd.com/financial-summary/SPCX.US)
 
 ## 验收清单
 | 功能 | 操作 | 预期 |

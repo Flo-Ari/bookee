@@ -5,8 +5,10 @@ import android.content.ClipData
 import java.io.ByteArrayOutputStream
 import android.content.pm.PackageManager
 import android.content.pm.PackageInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -20,6 +22,11 @@ class MainActivity : FlutterActivity() {
     private val maxBackupBytes = 20 * 1024 * 1024
     private val readRequest = 8105
     private var cloudRead: Pair<String, MethodChannel.Result>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+    }
 
     private fun cloudPackage(provider: String?): String = when (provider) {
         "googleDrive" -> "com.google.android.apps.docs"

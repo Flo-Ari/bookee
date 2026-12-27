@@ -21,7 +21,8 @@ class LedgerWorkbook {
   static Uint8List encode(LedgerSnapshot snapshot) {
     final foreign=validCurrency(snapshot.baseCurrency)!='CNY'||(snapshot.books??[]).any((b)=>validCurrency(b.data.baseCurrency)!='CNY');
     final ledgers=[snapshot,for(final ledger in snapshot.books??<LedgerBook>[])ledger.data];
-    final detailed=ledgers.any((ledger)=>ledger.assetTotals?.items!=null||(ledger.holdings??[]).any((holding)=>
+    final includesStocks=ledgers.any((ledger)=>ledger.holdings?.any((holding)=>holding.symbol.isStock)??false);
+    final detailed=includesStocks||ledgers.any((ledger)=>ledger.assetTotals?.items!=null||(ledger.holdings??[]).any((holding)=>
       holding.symbol==MarketSymbol.usdt||holding.mark?.quote.source==MarketSource.coinbase||holding.mark?.quote.source==MarketSource.eodhdClose));
     final market=detailed||ledgers.any((ledger)=>ledger.holdings!=null);
     final baseColumns=foreign||market;
@@ -30,7 +31,7 @@ class LedgerWorkbook {
       book[e.key].appendRow(columns(e.value,baseColumns).map((v)=>TextCellValue(v)).toList());
     }
     final extended=baseColumns||snapshot.books!=null||snapshot.rules!=null||snapshot.bookName!=null||snapshot.entries.any((e)=>e.tags.isNotEmpty);
-    book['Meta'].appendRow([TextCellValue('format_version'),IntCellValue(detailed?9:market?8:foreign?7:extended?6:5)]);
+    book['Meta'].appendRow([TextCellValue('format_version'),IntCellValue(includesStocks?10:detailed?9:market?8:foreign?7:extended?6:5)]);
     if(extended){
       book['Tags'].appendRow([TextCellValue('id'),TextCellValue('tag')]);
       for(final e in snapshot.entries){for(final tag in normalizedTags(e.tags)){book['Tags'].appendRow([TextCellValue(e.id),TextCellValue(tag)]);}}
@@ -80,8 +81,14 @@ class LedgerWorkbook {
     if(bytes.length>20*1024*1024) throw const FormatException('文件超过20 MB');
     final book=Excel.decodeBytes(bytes);
     final meta=book.tables['Meta'];
-    final hasBaseColumns=meta?.rows.any((row)=>row.length>=2&&row[0]?.value?.toString()=='format_version'&&
-      ['7','8','9'].contains(row[1]?.value?.toString()))??false;
+    if(meta==null)throw const FormatException('缺少工作表 Meta');
+    final versionRows=meta.rows.skip(1).where((row)=>row.isNotEmpty&&row[0]?.value?.toString()=='format_version').toList();
+    final versionText=versionRows.length==1&&versionRows.single.length>=2?versionRows.single[1]?.value?.toString():null;
+    final version=int.tryParse(versionText??'');
+    if(version==null||version<1||version>10||versionText!=version.toString()){
+      throw const FormatException('不支持的备份版本');
+    }
+    final hasBaseColumns=version>=7;
     final rows=<String,List<List<String>>>{};
     for(final e in headers.entries) {
       final sheet=book.tables[e.key];
@@ -95,11 +102,9 @@ class LedgerWorkbook {
       }
       rows[e.key]=data.skip(1).where((r)=>r.any((v)=>v.trim().isNotEmpty)).map((r)=>List.generate(names.length,(i)=>i<r.length?r[i]:'')).toList();
     }
-    final versions=rows['Meta']!.where((r)=>r[0]=='format_version').map((r)=>r[1]).toList();
-    if(versions.length!=1||!['1','2','3','4','5','6','7','8','9'].contains(versions.single)) throw const FormatException('不支持的备份版本');
-    final hasAssetItems=versions.single=='9';
-    final hasHoldings=versions.single=='8'||hasAssetItems;
-    if(versions.single!='1'&&!rows.containsKey('Budgets')) throw const FormatException('缺少 Budgets 工作表');
+    final hasAssetItems=version>=9;
+    final hasHoldings=version>=8;
+    if(version>=2&&!rows.containsKey('Budgets')) throw const FormatException('缺少 Budgets 工作表');
     int positive(String value) {
       final v=parseMoney(value);
       if(v==null||v>999999999999) throw const FormatException('金额必须为正数（单位：基础货币，最多两位小数）');
@@ -146,7 +151,7 @@ class LedgerWorkbook {
       budgets.add(LedgerBudget(r[0],category,positive(r[2])));
     }
     List<AnnualBudget>? annual;
-    if(['5','6','7','8','9'].contains(versions.single)){
+    if(version>=5){
       final records=rows['AnnualBudgets'];
       if(records==null)throw const FormatException('缺少 AnnualBudgets 工作表');
       annual=[];
@@ -164,14 +169,14 @@ class LedgerWorkbook {
     for(final b in budgets){if(b.category.isNotEmpty&&!cats['expense']!.contains(b.category))cats['expense']!.add(b.category);}
     for(final list in cats.values){if(list.isEmpty)list.add('其他');}
     final icons=<String,Map<String,String>>{};
-    if(['3','4','5','6','7','8','9'].contains(versions.single)&&!rows.containsKey('CategoryIcons'))throw const FormatException('缺少 CategoryIcons 工作表');
+    if(version>=3&&!rows.containsKey('CategoryIcons'))throw const FormatException('缺少 CategoryIcons 工作表');
     for(final r in rows['CategoryIcons']??<List<String>>[]){
       final t=type(r[0]),name=requiredText(r[1]);
       if(!cats[t]!.contains(name))throw const FormatException('图标对应分类不存在');
       icons.putIfAbsent(t,()=>{})[name]=requiredText(r[2]);
     }
     AssetTotals? assets;
-    if(['4','5','6','7','8','9'].contains(versions.single)){
+    if(version>=4){
       final records=rows['Assets'];
       if(records==null||records.length!=1)throw const FormatException('Assets 工作表必须包含一行资产及负债');
       final a=AssetTotals.parseAmount(records.single[0]),d=AssetTotals.parseAmount(records.single[1]);
@@ -179,7 +184,7 @@ class LedgerWorkbook {
       assets=AssetTotals(a,d);
     }
     var snapshot=LedgerSnapshot(h,transactions,cats,budgets:budgets,annualBudgets:annual,categoryIcons:icons,assetTotals:assets);
-    if(['6','7','8','9'].contains(versions.single)){
+    if(version>=6){
       List<List<String>> sheet(String key,List<String> header){
         final source=book.tables[key];if(source==null)throw FormatException('缺少工作表 $key');
         final r=source.rows.map((row)=>row.map((c)=>c?.value?.toString()??'').toList()).toList();
@@ -208,7 +213,11 @@ class LedgerWorkbook {
           (fields[kind] as List).add(value);
         }else if(hasBaseColumns&&kind=='currency'&&!fields.containsKey(kind)){if(value is! String)throw const FormatException('基础货币无效');fields[kind]=validCurrency(value);}
         else if(hasHoldings&&kind=='holdings'&&!fields.containsKey(kind)){
-          fields[kind]=MarketHolding.decode(value).map((item)=>item.toMap()).toList();
+          final holdings=MarketHolding.decode(value);
+          if(version<10&&holdings.any((item)=>item.symbol.isStock)){
+            throw const FormatException('美股持仓需要 v10 备份');
+          }
+          fields[kind]=holdings.map((item)=>item.toMap()).toList();
         }
         else if((id!='default'&&['categories','icons','assets'].contains(kind)||hasAssetItems&&kind=='assets')&&!fields.containsKey(kind)){fields[kind]=value;}
         else{throw const FormatException('账本数据无效');}

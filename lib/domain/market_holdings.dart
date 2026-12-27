@@ -5,12 +5,17 @@ enum MarketSymbol {
   btc('BTC', 'Bitcoin'),
   spy('SPY', 'S&P 500 ETF'),
   qqq('QQQ', 'Nasdaq-100 ETF'),
-  usdt('USDT', 'Tether');
+  usdt('USDT', 'Tether'),
+  nvda('NVDA', 'NVIDIA'),
+  tsla('TSLA', 'Tesla'),
+  spcx('SPCX', 'SpaceX');
 
   const MarketSymbol(this.ticker, this.label);
   final String ticker, label;
   String get title => '$ticker · $label';
   bool get isEtf => this == spy || this == qqq;
+  bool get isStock => this == nvda || this == tsla || this == spcx;
+  bool get usesEodhd => isEtf || isStock;
 }
 
 enum MarketSource { coinMetrics, eodhd, manual, preview, coinbase, eodhdClose }

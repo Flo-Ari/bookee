@@ -604,14 +604,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     CryptoQuotes source=CryptoQuotes.coinMetrics;
     var hasKey=false;
     try{
-      if(!preview){source=await MarketPrices.cryptoProvider();hasKey=await MarketPrices.hasEtfKey();}
+      if(!preview){source=await MarketPrices.cryptoProvider();hasKey=await MarketPrices.hasEodhdKey();}
     }catch(_){notice('无法读取本机行情配置');return;}
     if(!mounted)return;
     final settings=await showGlassDialog<(CryptoQuotes,String?)>(context:context,builder:(_)=>
       _MarketProvidersDialog(source,hasKey:hasKey,preview:preview));
     if(settings==null||!mounted||preview)return;
     await action(()async{
-      if(settings.$2 case final key?)await MarketPrices.setEtfKey(key);
+      if(settings.$2 case final key?)await MarketPrices.setEodhdKey(key);
       await MarketPrices.setCryptoProvider(settings.$1);
     });
   }
@@ -627,9 +627,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final refreshed=<MarketHolding>[],state=<MarketSymbol,String>{};
     try{
       final fetch=widget.previewMarket??MarketPrices.refresh;
-      final canFetchEtf=widget.previewMarket!=null||!holdings.any((item)=>item.symbol.isEtf)||await MarketPrices.hasEtfKey();
+      final canFetchUsQuotes=widget.previewMarket!=null||!holdings.any((item)=>item.symbol.usesEodhd)||await MarketPrices.hasEodhdKey();
       for(final item in holdings){
-        if(item.symbol.isEtf&&!canFetchEtf){
+        if(item.symbol.usesEodhd&&!canFetchUsQuotes){
           refreshed.add(item);state[item.symbol]='未更新 · 在 MDP 配置 EODHD';continue;
         }
         try{
@@ -828,7 +828,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         label:(v)=>switch(v){ThemeMode.system=>'跟随系统',ThemeMode.light=>'浅色',ThemeMode.dark=>'深色'},
         icon:(v)=>switch(v){ThemeMode.system=>Icons.brightness_auto,ThemeMode.light=>Icons.light_mode_outlined,ThemeMode.dark=>Icons.dark_mode_outlined},onChange:widget.onTheme)),
     SwitchListTile(contentPadding:EdgeInsets.zero,secondary:const Icon(Icons.visibility_off_outlined),title:const Text('隐藏总金额'),value:hideTotals,onChanged:toggleTotals),
-    SwitchListTile(contentPadding:EdgeInsets.zero,secondary:const Icon(Icons.volume_up_outlined),title:const Text('记账音效'),value:soundEnabled,onChanged:(v)=>action(()async{await widget.db.setPreference('entry_sound',v?'on':'off');if(mounted)setState(()=>soundEnabled=v);})),]),
+    SwitchListTile(contentPadding:EdgeInsets.zero,secondary:const Icon(Icons.volume_up_outlined),title:const Text('记账音效'),
+      subtitle:const Text('音量跟随设备媒体音量'),value:soundEnabled,onChanged:(v)=>action(()async{await widget.db.setPreference('entry_sound',v?'on':'off');if(mounted)setState(()=>soundEnabled=v);})),]),
     const SizedBox(height:12),
     settingsGroup([const Text('记账设置',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.notifications_outlined),title:const Text('定时提醒'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(reminderTime.isEmpty?'未开启':reminderTime),const Icon(Icons.chevron_right)]),onTap:busy?null:configureReminder),
