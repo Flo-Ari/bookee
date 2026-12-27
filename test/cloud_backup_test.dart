@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -25,13 +26,15 @@ class _ArchiveFixture implements CloudArchive {
   }
 
   @override
-  Future<void> save(Uint8List bytes,{BackupRecord? existing})async{
+  Future<BackupRecord> save(Uint8List bytes,{BackupRecord? existing})async{
     final id=existing?.id??'fixture-${++creates}';
     if(existing!=null){
       if(items[id]?.record.etag!=existing.etag)throw StateError('备份已变更，请重新打开列表并选择');
       updates++;
     }
-    items[id]=(record:BackupRecord(id,'revision-$creates-$updates',DateTime(2026,12,22,16,updates)),bytes:bytes);
+    final record=BackupRecord(id,'revision-$creates-$updates',DateTime(2026,12,22,16,updates));
+    items[id]=(record:record,bytes:bytes);
+    return record;
   }
 
   @override
@@ -126,23 +129,54 @@ void main(){
     await tapText('新建备份');await tapText('确认');
     final id=archive.items.keys.single;
     expect(archive.creates,1);
+    expect(await store.preference('cloud_last_cloudflare_id'),id);
+    expect(await store.preference('cloud_last_cloudflare'),contains('已新建备份'));
     await store.save(LedgerEntry(id:'changed',type:'expense',category:'餐饮',date:dateKey(DateTime.now()),cents:1234,note:''));
+    await tester.pumpWidget(const SizedBox.shrink());await tester.pumpAndSettle();
+    await tester.pumpWidget(LedgerApp(store,previewArchive:archive));await tester.pumpAndSettle();
+    await tapText('设置');
+    expect(find.textContaining('已新建备份 ·'),findsOneWidget);
     await open();
     expect(find.text('新建备份'),findsOneWidget);
     await tapText('更新最近备份');
-    expect(find.textContaining(id.substring(id.length-6)),findsOneWidget);
+    expect(find.descendant(of:find.byType(AlertDialog),matching:find.textContaining(id.substring(id.length-6))),findsOneWidget);
     await tapText('确认');
     expect(archive.items.keys,[id]);
     expect((archive.creates,archive.updates),(1,1));
+    expect(await store.preference('cloud_last_cloudflare'),contains('已更新现有备份'));
     expect(LedgerWorkbook.decode(archive.items[id]!.bytes).entries.single.cents,1234);
     await store.remove('changed');
     final restore=find.text('恢复备份');
     await tester.ensureVisible(restore);await tapText('恢复备份');
-    await tester.tap(find.textContaining(id.substring(id.length-6)));await tester.pump();
+    await tester.tap(find.descendant(of:find.byType(SimpleDialog),matching:find.textContaining(id.substring(id.length-6))));await tester.pump();
     await tester.pump(const Duration(milliseconds:350));
     await tapText('确认');
     expect((await store.snapshot()).entries.single.id,'changed');
     expect(archive.items.keys,[id]);
+  });
+
+  test('Worker receipt is accepted only for the intended backup id and uploaded byte count',()async{
+    FlutterSecureStorage.setMockInitialValues({'backup_url':'https://fixture.invalid','backup_token':'fixture-token'});
+    var writes=0;
+    var mismatch=false;
+    const etag='"0123456789abcdef0123456789abcdef"';
+    final client=MockClient((request)async{
+      writes++;
+      final id=request.url.pathSegments.last;
+      expect(request.method,'PUT');
+      expect(request.headers['If-None-Match'],'*');
+      return http.Response(jsonEncode({'id':mismatch?'another-id':id,'size':3,'etag':etag,'modifiedAt':'2026-12-22T16:00:00Z'}),201);
+    });
+    await http.runWithClient(()async{
+      const archive=WorkerCloudArchive();
+      final bytes=Uint8List.fromList([1,2,3]);
+      final receipt=await archive.save(bytes);
+      expect(receipt.id,startsWith('b-'));
+      expect(receipt.etag,etag);
+      mismatch=true;
+      await expectLater(archive.save(bytes),throwsStateError);
+    },()=>client);
+    expect(writes,2);
   });
 
   testWidgets('ambiguous snapshots require a selection and a legacy backend offers guidance', (tester) async {

@@ -15,6 +15,41 @@ import 'package:http/testing.dart';
 final asOf = DateTime.utc(2026, 12, 21, 10, 20);
 
 void main() {
+  test('USDT uses a trade quote and free ETF close has its own source',()async{
+    final calls=<String>[];
+    final client=MockClient((request)async{
+      calls.add(request.url.path);
+      if(request.url.host=='api.exchange.coinbase.com')return http.Response('{"price":"0.9985","time":"2026-12-21T10:20:00Z"}',200);
+      if(request.url.path.startsWith('/api/real-time/'))return http.Response('',403);
+      return http.Response('[{"date":"2026-12-21","close":450.25}]',200);
+    });
+    final tether=await MarketPrices.refresh(MarketSymbol.usdt,'USD',client:client,crypto:CryptoQuotes.coinbase);
+    expect(tether.quote.source,MarketSource.coinbase);
+    expect(tether.value('1000','USD'),99850);
+    final etf=await MarketPrices.refresh(MarketSymbol.qqq,'USD',client:client,readEtfKey:()async=>'fixture-key');
+    expect(etf.quote.source,MarketSource.eodhdClose);
+    expect(etf.quote.asOf,DateTime.utc(2026,12,21));
+    expect(calls,['/products/USDT-USD/ticker','/api/real-time/QQQ.US','/api/eod/QQQ.US']);
+  });
+
+  test('legacy assets migrate without creating token units and XLSX v9 preserves item balances',()async{
+    final db=LedgerDatabase(seedTransactions:false);await db.open();
+    final legacy=const AssetTotals(32500,4500);
+    final old=LedgerWorkbook.decode(LedgerWorkbook.encode(copySnapshot(await db.snapshot(),assets:legacy)));
+    expect(old.assetTotals!.balances,{ManualAsset.otherAsset:32500,ManualAsset.otherDebt:4500});
+    expect(old.holdings,isNull);
+    final totals=AssetTotals.fromItems({...old.assetTotals!.balances,ManualAsset.liquid:1000});
+    final mark=MarketMark(MarketQuote('0.9985',asOf,MarketSource.coinbase),'CNY',BigInt.from(7),BigInt.one,asOf);
+    final upgraded=LedgerWorkbook.decode(LedgerWorkbook.encode(copySnapshot(old,assets:totals,holdings:[MarketHolding(MarketSymbol.usdt,'75.25',mark:mark)])));
+    await db.replace(upgraded);
+    final restored=await db.snapshot();
+    expect(restored.assetTotals!.items,totals.items);
+    expect(restored.assetTotals!.netCents,29000);
+    expect(restored.holdings!.single.symbol,MarketSymbol.usdt);
+    expect(restored.holdings!.single.mark!.value('75.25','CNY'),52596);
+    expect(()=>AssetTotals.decode('{"assets":500,"liabilities":0,"items":{"liquid":100}}'),throwsFormatException);
+  });
+
   test(
       'fractional market and FX value round once, and tiny values are known zero',
       () async {
@@ -26,7 +61,7 @@ void main() {
           200);
     });
     final mark = await MarketPrices.refresh(MarketSymbol.btc, 'CNY',
-        client: client, fetchFx: (from, to) async {
+        client: client, crypto:CryptoQuotes.coinMetrics,fetchFx: (from, to) async {
       expect((from, to), ('USD', 'CNY'));
       return ExchangeQuote.fromUsd({
         'data': {
@@ -118,8 +153,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('其他').last);
     await tester.pumpAndSettle();
-    expect(find.text('¥365.00'), findsOneWidget);
-    expect(find.textContaining('1 项持仓无可用估值'), findsOneWidget);
+    expect(find.text('—'), findsNWidgets(2));
+    expect(find.text('估值不可用'), findsOneWidget);
+    expect(find.textContaining('合计仅含'),findsNothing);
+    final refresh=find.byKey(const ValueKey('refresh-market-quotes'));
+    final providers=find.byKey(const ValueKey('market-data-providers'));
+    final entry=find.byKey(const ValueKey('open-asset-entry'));
+    expect(tester.getCenter(providers).dx,lessThan(tester.getCenter(entry).dx));
+    expect(tester.getCenter(entry).dx,lessThan(tester.getCenter(refresh).dx));
+    await tester.tap(providers);await tester.pumpAndSettle();
+    expect(find.text('MDP · 行情来源'),findsOneWidget);
+    expect(find.textContaining('自动报价'),findsNothing);
+    await tester.tap(find.text('完成'));await tester.pumpAndSettle();
+    await tester.tap(refresh);await tester.pumpAndSettle();
+    expect(find.textContaining('最近尝试'),findsOneWidget);
+    expect(find.textContaining('已保留先前报价'),findsOneWidget);
     await tester.tap(find.text(MarketSymbol.btc.title));
     await tester.pumpAndSettle();
     await tester.tap(find.text('刷新 BTC 报价'));
@@ -130,7 +178,7 @@ void main() {
     await tester.pumpAndSettle();
     final holding = (await db.snapshot()).holdings!.singleWhere((item)=>item.symbol==MarketSymbol.btc);
     expect(holding.mark!.quote.usdPrice, '50000');
-    expect(find.text('¥365.00'), findsOneWidget);
+    expect(find.text('¥350.00'), findsOneWidget);
   });
 
   testWidgets('compact asset entry selects and values a fractional ETF', (tester) async {
@@ -149,7 +197,7 @@ void main() {
     final open=find.byKey(const ValueKey('open-asset-entry'));
     await tester.ensureVisible(open);
     await tester.tap(open);await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('choose-asset-project')));await tester.pumpAndSettle();
+    expect(find.text('选择资产项目'),findsOneWidget);
     final qqq=find.byKey(const ValueKey('asset-project-QQQ'));
     await tester.ensureVisible(qqq);
     await tester.tap(qqq);await tester.pumpAndSettle();
@@ -158,7 +206,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('holding-quantity-QQQ')),'0.125');
     await tester.tap(find.text('刷新 QQQ 报价'));await tester.pumpAndSettle();
     expect(find.text('估值 ¥350.00'),findsOneWidget);
-    expect(find.textContaining('15–20 分钟'),findsOneWidget);
+    expect(find.textContaining('ETF 延迟报价或收盘价'),findsOneWidget);
     await tester.tap(find.text('保存资产'));await tester.pumpAndSettle();
     final snapshot=await db.snapshot();
     expect(snapshot.holdings!.single.quantity,'0.125');

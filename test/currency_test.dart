@@ -106,9 +106,12 @@ void main(){
       final digitRect=tester.getRect(firstKey);
       await tester.tap(source);await tester.pumpAndSettle();
       final menuRect=tester.getRect(menu);
-      expect(menuRect.height,sourceRect.height);
+      expect(menuRect.height,greaterThanOrEqualTo(132));
       expect(menuRect.width,sourceRect.width);
-      expect((menuRect.topLeft-sourceRect.bottomLeft-const Offset(0,4)).distance,lessThan(.01));
+      expect((menuRect.top-sourceRect.bottom-4).abs()<.01||(menuRect.bottom-sourceRect.top+4).abs()<.01,isTrue);
+      expect(find.byKey(const ValueKey('currency-option-USD')).hitTestable(),findsOneWidget);
+      expect(find.byKey(const ValueKey('currency-option-USDT')).hitTestable(),findsOneWidget);
+      expect(find.byKey(const ValueKey('currency-option-USDC')).hitTestable(),findsOneWidget);
       expectStable();
       expect(tester.getRect(firstKey),digitRect);
 
@@ -121,6 +124,17 @@ void main(){
       await tester.tap(yen.hitTestable());await tester.pumpAndSettle();
       expect(requests,["USD","USD","JPY"]);
       expect(menu,findsNothing);
+      expectStable();
+      expect(find.text("¥4.80"),findsOneWidget);
+      final keypad=find.byKey(const ValueKey('amount-keypad'));
+      final category=find.byKey(const ValueKey('amount-category'));
+      expect(tester.getCenter(category).dx,closeTo(size.width/2,.01));
+      final collapse=find.byKey(const ValueKey('toggle-entry-keypad'));
+      expect(tester.widget<Icon>(find.descendant(of:collapse,matching:find.byIcon(Icons.arrow_drop_down))).color,Colors.black);
+      await tester.tap(collapse);await tester.pumpAndSettle();
+      expect(keypad,findsNothing);
+      expect(find.text('#旅行'),findsOneWidget);
+      await tester.tap(collapse);await tester.pumpAndSettle();
       expectStable();
       expect(find.text("¥4.80"),findsOneWidget);
       await tester.tap(find.byKey(const ValueKey("amount-key-done")));await tester.pumpAndSettle();

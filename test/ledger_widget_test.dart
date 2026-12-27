@@ -9,6 +9,33 @@ import 'package:bookee/domain/models.dart';
 import 'package:bookee/application/entry_feedback.dart';
 
 void main() {
+  testWidgets('horizontal tab swipes preserve child gestures and selected tabs', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360,640));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);await store.open();
+    for(var i=0;i<8;i++){
+      await store.save(LedgerEntry(id:'note-$i',type:'expense',category:'餐饮',note:'很长的示例速记备注 $i',date:dateKey(DateTime.now()),cents:100));
+    }
+    await tester.pumpWidget(LedgerApp(store));await tester.pumpAndSettle();
+    int selected()=>tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
+    final entry=find.byKey(const ValueKey('entry-tab-content'));
+    await tester.dragFrom(tester.getCenter(entry),const Offset(150,0));await tester.pumpAndSettle();
+    expect(selected(),0);
+    await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
+    final notes=find.byKey(const ValueKey('recent-entry-notes'));
+    await tester.drag(notes,const Offset(-200,0));await tester.pumpAndSettle();
+    expect(selected(),0);
+    final noteScroller=find.descendant(of:notes,matching:find.byType(Scrollable));
+    expect(tester.state<ScrollableState>(noteScroller).position.pixels,greaterThan(0));
+    await tester.dragFrom(tester.getTopLeft(entry)+const Offset(280,70),const Offset(-170,0));await tester.pumpAndSettle();
+    expect(selected(),1);
+    await tester.dragFrom(const Offset(100,350),const Offset(170,0));await tester.pumpAndSettle();
+    expect(selected(),0);
+    expect(find.byKey(const ValueKey('amount-keypad')),findsOneWidget);
+    await tester.tap(find.text('概览'));await tester.pumpAndSettle();
+    expect(selected(),2);
+  });
+
   testWidgets('cold launch honors a muted first open and save', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420,900));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
@@ -360,16 +387,21 @@ void main() {
     expect(find.text('结余'),findsNothing);
     Future<void> enter(String project,String field,String amount)async{
       await tester.tap(find.byKey(const ValueKey('open-asset-entry')));await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('choose-asset-project')));await tester.pumpAndSettle();
+      expect(find.text('选择资产项目'),findsOneWidget);
+      expect(find.text('其他投资'),findsNothing);
+      expect(find.text('自定义 / 其他'),findsNothing);
       await tester.tap(find.byKey(ValueKey('asset-project-$project')));await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('holding-quantity-BTC')),findsNothing);
       await tester.enterText(find.byKey(ValueKey(field)),amount);
       await tester.tap(find.text('保存资产'));await tester.pumpAndSettle();
       expect(find.byType(Celebration,skipOffstage:false),findsNothing);
     }
-    await enter('手动资产总额','asset-input','1800.50');
-    await enter('现金','asset-input','200');
-    await enter('负债总额','liability-input','350.25');
+    await enter('其他资产','asset-input','1800.50');
+    await enter('流动资金','asset-input','200');
+    await enter('其他负债','liability-input','350.25');
+    final count=find.byKey(const ValueKey('asset-项目数量'));
+    expect(tester.getCenter(count).dx,lessThan(tester.getCenter(find.byKey(const ValueKey('asset-净资产'))).dx));
+    expect(tester.widget<Text>(count).data,'3');
     expect(tester.widget<Text>(find.byKey(const ValueKey('asset-净资产'))).data,'¥1650.25');
     expect(tester.widget<Text>(find.byKey(const ValueKey('asset-资产'))).data,'¥2000.50');
     expect(tester.widget<Text>(find.byKey(const ValueKey('asset-负债'))).data,'¥350.25');

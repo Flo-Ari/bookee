@@ -199,7 +199,8 @@ Future<MarketMark> _previewMarket(MarketSymbol symbol, String base) async {
   final price = switch (symbol) {
     MarketSymbol.btc => '50000',
     MarketSymbol.spy => '500',
-    MarketSymbol.qqq => '450'
+    MarketSymbol.qqq => '450',
+    MarketSymbol.usdt => '0.9985',
   };
   final now = DateTime.now();
   return MarketPrices.value(MarketQuote(price, now, MarketSource.preview), base,
@@ -221,14 +222,15 @@ class _PreviewArchive implements CloudArchive {
       ]..sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
 
   @override
-  Future<void> save(Uint8List bytes, {BackupRecord? existing}) async {
+  Future<BackupRecord> save(Uint8List bytes, {BackupRecord? existing}) async {
     if (existing != null && _items[existing.id]?.$1.etag != existing.etag) {
       throw StateError('备份已变更，请重新打开列表');
     }
     final revision = (++_revision).toString();
     final id = existing?.id ?? 'preview-$revision';
-    _items[id] =
-        (BackupRecord(id, revision, DateTime.now()), Uint8List.fromList(bytes));
+    final record=BackupRecord(id, revision, DateTime.now());
+    _items[id] = (record, Uint8List.fromList(bytes));
+    return record;
   }
 
   @override
