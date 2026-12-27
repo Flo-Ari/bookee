@@ -158,8 +158,12 @@ class OtherPane extends StatefulWidget{
   final Future<void> Function(LedgerBudget) onSave,onDelete;
   final Future<void> Function(AnnualBudget) onSaveAnnual,onDeleteAnnual;
   final AssetTotals assetTotals;
-  final void Function(MarketSymbol?)? onAssets;
-  const OtherPane(this.data,{super.key,required this.onSave,required this.onDelete,required this.onSaveAnnual,required this.onDeleteAnnual,required this.assetTotals,required this.onAssets});
+  final void Function(AssetProject?)? onAssets;
+  final VoidCallback? onProviders,onRefresh;
+  final ({DateTime time,Map<MarketSymbol,String> state})? marketRefresh;
+  final bool refreshingMarket;
+  const OtherPane(this.data,{super.key,required this.onSave,required this.onDelete,required this.onSaveAnnual,required this.onDeleteAnnual,required this.assetTotals,required this.onAssets,
+    this.onProviders,this.onRefresh,this.marketRefresh,this.refreshingMarket=false});
   @override State<OtherPane> createState()=>_OtherPaneState();
 }
 class _OtherPaneState extends State<OtherPane>{
@@ -221,7 +225,9 @@ class _OtherPaneState extends State<OtherPane>{
           TextButton.icon(onPressed:()=>edit(),icon:const Icon(Icons.add),label:const Text('添加分类预算')),
         ]))),
       const SizedBox(height:12),
-      AssetSummaryCard(widget.assetTotals,onEdit:widget.onAssets,holdings:widget.data.holdings??[]),
+      AssetSummaryCard(widget.assetTotals,onEdit:widget.onAssets,holdings:widget.data.holdings??[],onProviders:widget.onProviders,
+        onRefresh:widget.onRefresh,refreshState:widget.marketRefresh?.state??const {},lastRefresh:widget.marketRefresh?.time,
+        refreshing:widget.refreshingMarket),
     ]);
   }
 }

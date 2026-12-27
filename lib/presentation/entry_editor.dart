@@ -22,6 +22,7 @@ class _EditorState extends State<Editor>{
   late AmountDraft amount;
   bool replaceInitialAmount=false;
   bool foreignMode=false,quoteLoading=false;
+  bool keypadCollapsed=false;
   String? foreignSource,quoteError;
   final sourceAnchor=LayerLink();
   ExchangeQuote? foreignQuote;
@@ -192,7 +193,7 @@ class _EditorState extends State<Editor>{
       if(!mounted)return;
       note.clear();
       setState((){
-        category=null;date=DateTime.now();explicitDate=false;tags=[];
+        category=null;date=DateTime.now();explicitDate=false;tags=[];keypadCollapsed=false;
         amount=const AmountDraft();replaceInitialAmount=false;error=null;
         quoteGeneration++;foreignMode=false;foreignSource=null;foreignQuote=null;
         quoteLoading=false;quoteError=null;ordinaryAmount=null;ordinaryReplace=false;
@@ -225,7 +226,7 @@ class _EditorState extends State<Editor>{
         clipBehavior:Clip.antiAlias,
         child:InkWell(key:feedback?null:ValueKey('choose-category-$c'),onTap:feedback||changing||dragActive?null:(){
           if(editing){custom(c);}
-          else{widget.feedback(EntryCue.category);FocusScope.of(context).unfocus();setState((){category=c;error=null;});}
+          else{widget.feedback(EntryCue.category);FocusScope.of(context).unfocus();setState((){category=c;error=null;keypadCollapsed=false;});}
         },child:Stack(children:[
           Center(child:Padding(padding:const EdgeInsets.all(5),child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
             Icon(iconFor(c,data.icon(type,c)),color:selected?scheme.onPrimaryContainer:scheme.onSurfaceVariant,size:27),
@@ -289,15 +290,25 @@ class _EditorState extends State<Editor>{
   Future<void> chooseSource(BuildContext anchor) async {
     final card=anchor.findRenderObject()! as RenderBox;
     final size=card.size;
+    final overlay=Navigator.of(anchor).overlay!.context.findRenderObject()! as RenderBox;
+    final top=card.localToGlobal(Offset.zero,ancestor:overlay).dy;
+    final below=overlay.size.height-top-size.height-8;
+    final above=top-8;
+    const rowHeight=44.0;
+    const desiredHeight=rowHeight*4;
+    final openAbove=below<rowHeight*3&&above>below;
+    final height=min(desiredHeight,max(rowHeight,openAbove?above:below));
     final source=foreignSource!;
     final code=await showGeneralDialog<String>(context:anchor,useRootNavigator:false,
       barrierDismissible:true,barrierLabel:MaterialLocalizations.of(anchor).modalBarrierDismissLabel,
       barrierColor:Colors.transparent,transitionDuration:Duration.zero,
       pageBuilder:(_,__,___)=>Align(alignment:Alignment.topLeft,child:CompositedTransformFollower(
-        link:sourceAnchor,showWhenUnlinked:false,targetAnchor:Alignment.bottomLeft,offset:const Offset(0,4),
-        child:SizedBox.fromSize(size:size,child:_SourceCurrencyMenu(source:source,
+        link:sourceAnchor,showWhenUnlinked:false,
+        targetAnchor:openAbove?Alignment.topLeft:Alignment.bottomLeft,
+        followerAnchor:openAbove?Alignment.bottomLeft:Alignment.topLeft,offset:Offset(0,openAbove?-4:4),
+        child:SizedBox(width:size.width,height:height,child:_SourceCurrencyMenu(source:source,
           codes:orderedCurrencies.where((code)=>code!=data.baseCurrency||code=="USD").toList(),
-          rowHeight:size.height)),
+          rowHeight:rowHeight)),
       )),
     );
     if(!mounted||!foreignMode||code==null)return;
@@ -333,7 +344,10 @@ class _EditorState extends State<Editor>{
           style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:10),
             minimumSize:const Size(0,conversionRowHeight),tapTargetSize:MaterialTapTargetSize.shrinkWrap),
           child:Row(children:[
-            Expanded(child:Text(currencyTitle(foreignSource!),maxLines:1,overflow:TextOverflow.ellipsis)),
+            Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+              const Text('原币种',style:TextStyle(fontSize:11)),
+              Text(currencyTitle(foreignSource!),maxLines:1,overflow:TextOverflow.ellipsis),
+            ])),
             const Icon(Icons.arrow_drop_down),
           ])),
       ))),
@@ -359,19 +373,20 @@ class _EditorState extends State<Editor>{
     ]));
   }
 
-  Widget keypad(double keyHeight,ColorScheme scheme){
-    const keys=[['7','8','9','+'],['4','5','6','-'],['1','2','3','clear'],['.','0','backspace','done']];
-    // Fund the conversion row from the digit grid so the toggle and controls above it stay put.
-    final digitHeight=foreignMode?keyHeight-conversionRowHeight/keys.length:keyHeight;
-    return Column(key:const ValueKey('amount-keypad'),children:[
-      Align(alignment:Alignment.centerRight,child:SizedBox(width:126,height:36,child:TextButton(
+  Widget conversionToggle()=>Align(alignment:Alignment.centerRight,child:SizedBox(width:126,height:36,child:TextButton(
         key:const ValueKey('amount-key-convert'),onPressed:changing?null:(foreignMode?exitConversion:convertAmount),
         style:TextButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:12)),
         child:Row(children:[
           const Icon(Icons.currency_exchange,size:17),const SizedBox(width:8),
           Flexible(child:Text(foreignMode?'普通记账':'换算 · ${data.baseCurrency}',maxLines:1,overflow:TextOverflow.ellipsis)),
         ]),
-      ))),
+      )));
+
+  Widget keypad(double keyHeight,ColorScheme scheme){
+    const keys=[['7','8','9','+'],['4','5','6','-'],['1','2','3','clear'],['.','0','backspace','done']];
+    // Fund the conversion row from the digit grid so the toggle and controls above it stay put.
+    final digitHeight=foreignMode?keyHeight-conversionRowHeight/keys.length:keyHeight;
+    return Column(key:const ValueKey('amount-keypad'),children:[
       if(foreignMode) conversionRow(scheme),
       for(final row in keys) Row(children:[
         for(final key in row) Expanded(child:Padding(padding:const EdgeInsets.all(3),
@@ -393,8 +408,15 @@ class _EditorState extends State<Editor>{
     return GlassPanel(radius:24,margin:const EdgeInsets.fromLTRB(8,0,8,4),padding:const EdgeInsets.fromLTRB(8,8,8,8),
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         SizedBox(height:38,child:Row(children:[
-          Expanded(child:Text(category!,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:13),maxLines:1,overflow:TextOverflow.ellipsis)),
-          const SizedBox(width:12),
+          Expanded(flex:3,child:Align(alignment:Alignment.centerLeft,child:IconButton(
+            key:const ValueKey('toggle-entry-keypad'),tooltip:keypadCollapsed?'显示数字键盘':'收起数字键盘',
+            constraints:const BoxConstraints.tightFor(width:38,height:38),padding:EdgeInsets.zero,
+            style:IconButton.styleFrom(backgroundColor:scheme.brightness==Brightness.dark?Colors.white:Colors.transparent),
+            onPressed:changing?null:(){FocusScope.of(context).unfocus();setState(()=>keypadCollapsed=!keypadCollapsed);},
+            icon:Icon(keypadCollapsed?Icons.arrow_drop_up:Icons.arrow_drop_down,color:Colors.black),
+          ))),
+          Expanded(flex:4,child:Text(category!,key:const ValueKey('amount-category'),textAlign:TextAlign.center,
+            style:TextStyle(color:scheme.onSurfaceVariant,fontSize:13),maxLines:1,overflow:TextOverflow.ellipsis)),
           Expanded(flex:3,child:Semantics(label:"金额",child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,
             child:Text("${currencyPrefix(foreignSource??data.baseCurrency)}${amount.expression.isEmpty?"0.00":amount.expression}",
               key:ValueKey(foreignMode?"foreign-amount-display":"amount-display"),
@@ -419,12 +441,14 @@ class _EditorState extends State<Editor>{
           }),
         ]),
         if(tags.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:4),child:Text(tags.map((t)=>'#$t').join('  '),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:scheme.primary,fontSize:12))),
-        if(notes.isNotEmpty&&!keyboardOpen)SizedBox(height:40,child:ListView(scrollDirection:Axis.horizontal,padding:EdgeInsets.zero,children:[
+        if(notes.isNotEmpty&&!keyboardOpen)SizedBox(height:40,child:ListView(key:const ValueKey('recent-entry-notes'),
+          scrollDirection:Axis.horizontal,padding:EdgeInsets.zero,children:[
           for(final n in notes)Padding(padding:const EdgeInsets.only(right:6),
             child:ActionChip(label:Text(n,maxLines:1,overflow:TextOverflow.ellipsis),onPressed:(){widget.feedback(EntryCue.note);setState(()=>note.text=n);})),
         ])),
         const SizedBox(height:4),
-        if(!keyboardOpen)keypad(keyHeight,scheme)else
+        if(!keyboardOpen&&!keypadCollapsed)...[conversionToggle(),keypad(keyHeight,scheme)]
+        else if(keyboardOpen&&!keypadCollapsed)
           FilledButton(onPressed:()=>FocusScope.of(context).unfocus(),child:const Text('返回数字键盘')),
       ]));
   }

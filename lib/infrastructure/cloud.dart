@@ -48,11 +48,11 @@ class CloudBackup {
       return await readBackupBytes(response.stream,contentLength:response.contentLength);
     }finally{client.close();}
   }
-  static Future<Uint8List> readBackupBytes(Stream<List<int>> stream,{int? contentLength})async{
-    if((contentLength??0)>_maxSize)throw StateError('备份超过20 MB');
+  static Future<Uint8List> readBackupBytes(Stream<List<int>> stream,{int? contentLength,int limit=_maxSize})async{
+    if((contentLength??0)>limit)throw StateError('备份响应过大');
     final bytes=BytesBuilder(copy:false);
     await for(final chunk in stream.timeout(const Duration(seconds:45))){
-      if(bytes.length+chunk.length>_maxSize)throw StateError('备份超过20 MB');
+      if(bytes.length+chunk.length>limit)throw StateError('备份响应过大');
       bytes.add(chunk);
     }
     if(bytes.length==0||(contentLength!=null&&bytes.length!=contentLength))throw StateError('备份不完整');
@@ -72,7 +72,7 @@ class BackupRecord {
 
 abstract interface class CloudArchive {
   Future<List<BackupRecord>> list();
-  Future<void> save(Uint8List bytes,{BackupRecord? existing});
+  Future<BackupRecord> save(Uint8List bytes,{BackupRecord? existing});
   Future<Uint8List> restore(BackupRecord record);
 }
 
@@ -122,7 +122,7 @@ class WorkerCloudArchive implements CloudArchive {
   });
 
   @override
-  Future<void> save(Uint8List bytes,{BackupRecord? existing})=>_withConnection((client,uri,token)async{
+  Future<BackupRecord> save(Uint8List bytes,{BackupRecord? existing})=>_withConnection((client,uri,token)async{
     if(bytes.isEmpty||bytes.length>CloudBackup._maxSize)throw StateError('备份文件为空或超过20 MB');
     final operation=_operationId();
     final id=existing?.id??'b-$operation';
@@ -135,15 +135,33 @@ class WorkerCloudArchive implements CloudArchive {
     for(var attempt=0;;attempt++){
       try{
         final response=await _send(client,'PUT',item,token,headers:headers,bytes:bytes);
-        await response.stream.drain<void>().timeout(const Duration(seconds:45));
         if(response.statusCode==412)throw StateError('备份已变更，请重新打开列表并选择');
         if(response.statusCode==404||response.statusCode==405)throw StateError('找不到备份或当前 Worker 不支持此操作，请重新打开备份列表并检查连接');
         if(response.statusCode!=(existing==null?201:200))throw StateError('保存备份失败（HTTP ${response.statusCode}）');
-        return;
+        return await _readReceipt(response,id,bytes.length);
       }on TimeoutException{if(attempt!=0)rethrow;}
       on http.ClientException{if(attempt!=0)rethrow;}
     }
   });
+
+  Future<BackupRecord> _readReceipt(http.StreamedResponse response,String expectedId,int size)async{
+    try{
+      final body=await CloudBackup.readBackupBytes(response.stream,contentLength:response.contentLength,limit:32768);
+      final value=jsonDecode(utf8.decode(body)) as Map<String,dynamic>;
+      final record=BackupRecord.fromJson(value);
+      if(record.id!=expectedId||value['size']!=size||!RegExp(r'^"[0-9a-f]{32}"$',caseSensitive:false).hasMatch(record.etag)){
+        throw const FormatException();
+      }
+      return record;
+    }on TimeoutException{
+      rethrow;
+    }on http.ClientException{
+      rethrow;
+    }catch(_){
+      final suffix=expectedId.substring(max(0,expectedId.length-6));
+      throw StateError('服务响应无法确认备份 $suffix，请重新打开备份列表核对后再操作');
+    }
+  }
 
   @override
   Future<Uint8List> restore(BackupRecord record)=>_withConnection((client,uri,token)async{

@@ -4,14 +4,16 @@ import 'currency.dart';
 enum MarketSymbol {
   btc('BTC', 'Bitcoin'),
   spy('SPY', 'S&P 500 ETF'),
-  qqq('QQQ', 'Nasdaq-100 ETF');
+  qqq('QQQ', 'Nasdaq-100 ETF'),
+  usdt('USDT', 'Tether');
 
   const MarketSymbol(this.ticker, this.label);
   final String ticker, label;
   String get title => '$ticker · $label';
+  bool get isEtf => this == spy || this == qqq;
 }
 
-enum MarketSource { coinMetrics, eodhd, manual, preview }
+enum MarketSource { coinMetrics, eodhd, manual, preview, coinbase, eodhdClose }
 
 /// Positive decimal quantities and USD unit prices keep full precision until
 /// the final valuation is rounded to the ledger's integer hundredths.
@@ -63,8 +65,9 @@ class MarketMark {
 
   bool staleAt(DateTime now) {
     final maxAge = switch (quote.source) {
-      MarketSource.coinMetrics => const Duration(minutes: 10),
+      MarketSource.coinMetrics || MarketSource.coinbase => const Duration(minutes: 10),
       MarketSource.eodhd => const Duration(minutes: 45),
+      MarketSource.eodhdClose => const Duration(days: 1),
       MarketSource.manual || MarketSource.preview => const Duration(days: 1),
     };
     return now.difference(quote.asOf) > maxAge ||

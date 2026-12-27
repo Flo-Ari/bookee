@@ -28,11 +28,11 @@ python3 tools/preview_theme.py
 在「浅色背景」「深色背景」「图标背景」中输入六位色值即可即时更新。例如试用 `#F5F8FF`、`#101820`、`#EAF4FF`，然后输入默认的 `#FFFFFF`、`#000000`、`#FFFFFF`。
 图标预览直接使用启动器的透明前景。刷新会恢复默认配色与模拟账本。
 
-用「紧凑 · 360×640」和「常规 · 420×740」切换预览尺寸。页面默认进入底部的「记账」。点任意分类，再点数字键盘上方的「换算」。默认原币种为 USD。点币种卡片并在下拉框内滚动可切换币种。输入金额并点「完成」，保存后彩纸会从左右两侧飞入。切换到其他标签时彩纸立即消失。换算使用公开汇率，断网时可通过刷新按钮重试。
+用「紧凑 · 360×640」和「常规 · 420×740」切换预览尺寸。页面默认进入「记账」，横滑可切到相邻标签。点分类后可用金额左侧的黑色三角收起数字键盘，重新点三角或分类打开。开启换算后，原币种行固定在数字键上方，默认 USD。点原币种可在至少三行高的弹层中滚动选择。成功保存后的彩纸只显示在记账标签。换算使用公开汇率，断网时可通过刷新按钮重试。
 
-- 「设置」→「云备份 · 模拟数据」→「备份」→「新建备份」。修改模拟账本，再从「备份」选「更新最近备份」并核对日期和尾号，更新后通过「恢复备份」检查原快照。预览备份仅在内存中，刷新会重置。真机的私有 Cloudflare 连接需要部署新版 Worker 才能使用列表和更新。已保存的 Google Drive 和 OneDrive 文件由各自云盘管理。
+- 「设置」→「云备份 · 模拟数据」→「备份」→「新建备份」。修改模拟账本，再从「备份」选「更新最近备份」或「更新上次备份」，核对日期和尾号。更新后通过「恢复备份」检查原快照。预览刷新会重置内存备份。真机的私有 Cloudflare 连接需要支持列表及写入回执的 Worker。Google Drive 和 OneDrive 的实际保存及替换由各自云盘核对。
 - 冷启动音效可在刷新后直接选分类、输入金额、添加备注并保存。首次交互恢复浏览器音频上下文，保存完成后才触发完成音。浏览器和设备的系统静音仍生效。[浏览器音频播放规则](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices)
-- 「其他」→「记资产」→「选择资产项目」。选择「手动资产总额」或「负债总额」可直接修改余额。现金、银行存款等项目用于增减已有手动资产合计。选择 BTC、SPY、QQQ，输入数量并刷新报价，再点「保存资产」。已有持仓可从资产卡片直接打开。预览使用明确标注的模拟报价。设备端 BTC 使用 Coin Metrics 社区分钟参考价。ETF 自动刷新使用个人 EODHD 免费计划密钥，报价通常延迟 15–20 分钟，免费额度按服务商规则。可在设备安全存储中清除密钥。无需密钥也可手动录入带日期的 USD 参考价。已有价格在刷新失败时保留，未取得估值的持仓显示为不可用。[Coin Metrics 社区数据](https://github.com/coinmetrics/product-docs/blob/master/docs/packages/coin-metrics-community-data.md) [EODHD 延迟报价](https://eodhd.com/financial-apis/live-ohlcv-stocks-api)
+- 「其他」→「记资产」直接选择项目。流动资金、银行存款、房产、其他资产和其他负债各有独立金额。USDT、BTC、SPY 和 QQQ 按用户输入的数量及单价估值。通过「MDP」管理行情来源，点「更新」刷新可用报价。刷新失败保留先前报价，没有估值的项目显示「估值不可用」。预览使用模拟报价。
 
 采用试选配色时，在 `lib/presentation/glass_theme.dart` 的 `bookeeTheme` 中更新 `appBackground` 的默认颜色，在 `tools/brand_icon.py` 中更新 `BACKGROUND`，然后运行 `python3 tools/brand_icon.py`。
 脚本会更新 iOS 和 SideStore 使用的 `branding/bookee-icon.png`，并刷新已生成的 Android 及 Web 图标。重新启动主题预览会载入新的默认配色。继续修改界面组件时，使用上面的 `flutter run -d chrome` 热重载流程。
@@ -53,6 +53,12 @@ flutter run -d <emulator-id>
 - node --test cloud/worker.test.js（备份与更新代理）
 - GitHub Actions 构建 Web + Android APK；有永久签名密钥的 tag 才能发布正式覆盖更新。
 - 每个版本提供 commit SHA、tag、测试结果、未验证项目、新增/删除功能、风险说明。
+
+### 行情来源
+
+- CM 提供 BTC 和 USDT 的 USD 分钟参考价。社区 API 无需密钥，通用限制为每 IP 每 6 秒 10 次。参考价适用于估值，界面保留报价时间。[Coin Metrics 社区说明](https://github.com/coinmetrics/product-docs/blob/master/docs/packages/coin-metrics-community-data.md) · [API 限额](https://github.com/coinmetrics/product-docs/blob/master/docs/access-our-data/api/README.md)
+- CB 使用 Coinbase Exchange 公开产品 ticker 的最近一笔 USD 成交。BTC-USD 与 USDT-USD 支持无密钥查询。公开 REST 限制为每 IP 每秒 10 次，并允许小幅突发。[产品 ticker](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-ticker) · [REST 限额](https://docs.cdp.coinbase.com/exchange/introduction/rate-limits-overview)
+- EODHD 支持 SPY 与 QQQ，需使用自己的免费个人密钥，免费计划每天 20 次。若该密钥有 `Live` 权限，返回延迟约 15–20 分钟的行情。有限权限时尝试收盘价。MDP 密钥只存本机安全存储。预览使用模拟行情。[计划](https://eodhd.com/help/plans) · [延迟报价](https://eodhd.com/financial-apis/live-ohlcv-stocks-api) · [限额](https://eodhd.com/financial-apis/api-limits)
 
 ## 验收清单
 | 功能 | 操作 | 预期 |

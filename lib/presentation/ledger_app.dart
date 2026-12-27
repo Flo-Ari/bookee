@@ -94,6 +94,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   bool celebrating=false;
   int entryVisit=0;
   bool entryOpened=false;
+  double tabDrag=0;
   String get bookName=>books.where((b)=>b.id==widget.db.active).firstOrNull?.name??'默认账本';
   @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&!busy){_load();loadCloudSettings();}}
   @override void dispose(){WidgetsBinding.instance.removeObserver(this);super.dispose();}
@@ -240,10 +241,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   bool cloudConfigured=false,cloudLoaded=false;
   final cloudAvailable=<BackupProvider,bool>{};
   final cloudActivity=<BackupProvider,String>{};
+  String? lastCloudBackupId;
   bool get androidCloud=>!kIsWeb&&defaultTargetPlatform==TargetPlatform.android;
   int cloudLoadEpoch=0,cloudSelectionRevision=0;
   Future<void> loadCloudSettings()async{
-    if(kIsWeb)return;
+    if(widget.previewArchive!=null){
+      final last=await widget.db.preference('cloud_last_cloudflare');
+      final id=await widget.db.preference('cloud_last_cloudflare_id');
+      if(mounted)setState((){
+        if(last!=null)cloudActivity[BackupProvider.cloudflare]=last;
+        lastCloudBackupId=id;
+      });
+      return;
+    }else if(kIsWeb)return;
     final epoch=++cloudLoadEpoch,revision=cloudSelectionRevision;
     bool current()=>mounted&&epoch==cloudLoadEpoch;
     String? raw,legacy;
@@ -251,15 +261,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       raw=await widget.db.preference(CloudSelection.key);
       legacy=await widget.db.preference('cloud');
       final activity=<BackupProvider,String>{};
+      final lastId=await widget.db.preference('cloud_last_cloudflare_id');
       for(final p in BackupProvider.values){
         final last=await widget.db.preference('cloud_last_${p.name}');
-        if(last!=null)activity[p]=last;
+        if(last!=null&&last.isNotEmpty){
+          activity[p]=p.isDrive&&last.contains('待确认')?'已交给云盘 · 请在 ${p.label} 核对保存结果':last;
+        }
       }
       if(!current())return;
       // Local switches must work even if secure storage or a cloud app stalls.
       setState((){
         if(revision==cloudSelectionRevision)cloudSelection=CloudSelection.read(raw,legacy:legacy,configured:cloudConfigured);
         cloudLoaded=true;
+        lastCloudBackupId=lastId;
         cloudActivity..clear()..addAll(activity);
       });
     }catch(_){if(current())setState(()=>cloudLoaded=true);return;}
@@ -298,6 +312,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final config=await showGlassDialog<(String,String)>(context:context,builder:(c)=>CloudConfigDialog(url,token));
       if(config==null)return;
       await CloudBackup.configure(config.$1,config.$2);
+      if(config.$1.trim().replaceFirst(RegExp(r'/+$'),'')!=url||config.$2.trim()!=token){
+        await widget.db.setPreference('cloud_last_cloudflare','');
+        await widget.db.setPreference('cloud_last_cloudflare_id','');
+        if(mounted)setState((){cloudActivity.remove(BackupProvider.cloudflare);lastCloudBackupId=null;});
+      }
       cloudSelectionRevision++;
       if(mounted)setState(()=>cloudConfigured=true);
     });
@@ -328,9 +347,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final bytes=LedgerWorkbook.encode(await widget.db.fullSnapshot());
       // Reject an unreadable export before it can overwrite a restorable copy.
       LedgerWorkbook.decode(bytes);
-      await archive.save(bytes,existing:existing);
+      final receipt=await archive.save(bytes,existing:existing);
       final message=existing==null?'已新建备份':'已更新现有备份';
-      if(widget.previewArchive==null)await recordCloudActivity(BackupProvider.cloudflare,message);
+      if(mounted)setState(()=>lastCloudBackupId=receipt.id);
+      try{await widget.db.setPreference('cloud_last_cloudflare_id',receipt.id);}catch(_){/* receipt remains confirmed */}
+      await recordCloudActivity(BackupProvider.cloudflare,'$message · ${backupLabel(receipt)}');
       notice(message);
     });
   }
@@ -369,27 +390,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if(!mounted||records==null)return;
     final recent=records.isNotEmpty&&(records.length==1||records.first.modifiedAt.isAfter(records[1].modifiedAt))
       ?records.first:null;
+    final previous=records.where((item)=>item.id==lastCloudBackupId).firstOrNull;
+    final target=previous??recent;
     final choice=await showGlassDialog<_CloudBackupChoice>(context:context,builder:(dialog)=>SimpleDialog(
       title:const Text('Cloudflare 备份'),children:[
         if(records.isEmpty)const SimpleDialogOption(child:Text('还没有备份，可新建第一份。')),
-        if(recent!=null)SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.updateLatest),
+        if(target!=null)SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.updateLatest),
           child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            const Text('更新最近备份',style:TextStyle(fontWeight:FontWeight.w600)),Text(backupLabel(recent)),
+            Text(previous!=null&&previous!=recent?'更新上次备份':'更新最近备份',style:const TextStyle(fontWeight:FontWeight.w600)),Text(backupLabel(target)),
           ])),
-        if(records.isNotEmpty&&(recent==null||records.length>1))
+        if(records.isNotEmpty&&(target==null||records.length>1))
           SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.chooseExisting),
-            child:Text(recent==null?'选择要更新的备份':'选择其他备份')),
+            child:Text(target==null?'选择要更新的备份':'选择其他备份')),
         SimpleDialogOption(onPressed:()=>Navigator.pop(dialog,_CloudBackupChoice.create),child:const Text('新建备份')),
       ],
     ));
     if(!mounted)return;
     if(choice==_CloudBackupChoice.create){await saveCloudArchive();return;}
-    final target=switch(choice){
-      _CloudBackupChoice.updateLatest=>recent,
+    final picked=switch(choice){
+      _CloudBackupChoice.updateLatest=>target,
       _CloudBackupChoice.chooseExisting=>await pickCloudBackup(records,'选择要更新的备份'),
       _=>null,
     };
-    if(mounted&&target!=null)await saveCloudArchive(target);
+    if(mounted&&picked!=null)await saveCloudArchive(picked);
   }
 
   Future<void> restoreCloudArchive() async {
@@ -410,14 +433,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if(androidCloud){
         final name='bookee-${DateTime.now().millisecondsSinceEpoch}.xlsx';
         await DriveBackup.send(p,bytes,name);
-        await recordCloudActivity(p,'已转交，上传待确认');
+        await recordCloudActivity(p,'已交给云盘 · 请在 ${p.label} 核对保存结果');
         notice('请在${p.label}中确认账号及上传结果');
       }else if(AppUpdater.isIOS){
         final name='bookee-${DateTime.now().millisecondsSinceEpoch}.xlsx';
         final result=await Share.shareXFiles([XFile.fromData(bytes,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name:name)],
           fileNameOverrides:[name],sharePositionOrigin:shareOrigin);
         if(result.status!=ShareResultStatus.dismissed){
-          await recordCloudActivity(p,'已分享，目标及上传待确认');
+          await recordCloudActivity(p,'已交给系统分享 · 请在 ${p.label} 核对保存结果');
           notice('请在${p.label}确认备份文件');
         }
       }else{throw UnsupportedError('当前平台不支持云盘备份');}
@@ -514,7 +537,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             TextButton.icon(key:const ValueKey('book-selector'),onPressed:busy?null:manageBooks,icon:const Icon(Icons.book_outlined,size:18),label:Text(bookName)),
             const Spacer(),
           ])),
-          Expanded(child:IndexedStack(index:page.index,children:[
+          Expanded(child:GestureDetector(behavior:HitTestBehavior.translucent,
+            onHorizontalDragStart:(_)=>tabDrag=0,
+            onHorizontalDragUpdate:(details)=>tabDrag+=details.primaryDelta??0,
+            onHorizontalDragEnd:(details){
+              final velocity=details.primaryVelocity??0;
+              if(tabDrag.abs()<55&&velocity.abs()<340)return;
+              final next=page.index+((tabDrag.abs()>=55?tabDrag:velocity)<0?1:-1);
+              if(next>=0&&next<_HomeTab.values.length)selectTab(_HomeTab.values[next]);
+            },child:IndexedStack(index:page.index,children:[
           ClipRect(key:const ValueKey('entry-tab-content'),child:Stack(fit:StackFit.expand,children:[
             Listener(onPointerDown:(_)=>openEntryCue(),child:Editor(data!,LedgerService(widget.db),
               key:ValueKey('entry-${widget.db.active}'),onSubmit:submitEntry,
@@ -529,6 +560,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onEdit:edit,onDelete:delete,onToggleTotals:()=>toggleTotals(!hideTotals)),
           overview(),
           OtherPane(data!,assetTotals:assetTotals,onAssets:busy?null:editAssets,
+            onProviders:busy?null:configureMarketProviders,
+            onRefresh:busy||(data!.holdings?.isEmpty??true)?null:refreshHoldings,
+            marketRefresh:holdingRefresh[widget.db.active],refreshingMarket:refreshingHoldings,
             onSave:(b)=>action(()async{await widget.db.saveBudget(b);await _load();notice('预算已保存');}),
             onDelete:(b)async{if(await confirm('删除预算？','仅移除预算，不影响账单。'))await action(()async{
               await widget.db.removeBudget(b.month,b.category);await _load();notice('预算已删除');});},
@@ -536,7 +570,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onDeleteAnnual:(b)async{if(await confirm('删除预算？','仅移除预算，不影响账单。'))await action(()async{
               await widget.db.removeAnnualBudget(b.year,b.category);await _load();notice('预算已删除');});}),
           settings(),
-        ]))])))),
+        ])))])))),
       bottomNavigationBar:GlassPanel(margin:const EdgeInsets.fromLTRB(8,0,8,3),radius:28,child:NavigationBar(selectedIndex:page.index,
         onDestinationSelected:(v)=>selectTab(_HomeTab.values[v]),
         destinations:const [
@@ -549,14 +583,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       )));
   }
 
-  Future<void> editAssets(MarketSymbol? initial) async {
+  Future<void> editAssets(AssetProject? initial) async {
     final ledger=data!;
+    final project=initial??await _pickAssetProject(context);
+    if(!mounted||project==null)return;
     final next=await showGlassDialog<_AssetChange>(context:context,builder:(_)=>_AssetEntryDialog(
-      assetTotals,ledger.holdings??[],ledger.baseCurrency,initial:initial,refresh:widget.previewMarket??MarketPrices.refresh,
-      configureEtf:kIsWeb?null:()async{
-        final token=await showGlassDialog<String>(context:context,builder:(_)=>const _EtfKeyDialog());
-        if(token!=null&&mounted)await action(()=>MarketPrices.setEtfKey(token));
-      },
+      assetTotals,ledger.holdings??[],ledger.baseCurrency,project:project,refresh:widget.previewMarket??MarketPrices.refresh,
     ));
     if(next==null||!mounted)return;
     await action(()async{
@@ -566,6 +598,57 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       notice('资产已保存');
     });
   }
+
+  Future<void> configureMarketProviders() async {
+    final preview=widget.previewMarket!=null;
+    CryptoQuotes source=CryptoQuotes.coinMetrics;
+    var hasKey=false;
+    try{
+      if(!preview){source=await MarketPrices.cryptoProvider();hasKey=await MarketPrices.hasEtfKey();}
+    }catch(_){notice('无法读取本机行情配置');return;}
+    if(!mounted)return;
+    final settings=await showGlassDialog<(CryptoQuotes,String?)>(context:context,builder:(_)=>
+      _MarketProvidersDialog(source,hasKey:hasKey,preview:preview));
+    if(settings==null||!mounted||preview)return;
+    await action(()async{
+      if(settings.$2 case final key?)await MarketPrices.setEtfKey(key);
+      await MarketPrices.setCryptoProvider(settings.$1);
+    });
+  }
+
+  final holdingRefresh=<String,({DateTime time,Map<MarketSymbol,String> state})>{};
+  bool refreshingHoldings=false;
+
+  Future<void> refreshHoldings() => action(()async{
+    final ledger=data!,book=widget.db.active;
+    final holdings=ledger.holdings??<MarketHolding>[];
+    if(holdings.isEmpty)return;
+    setState(()=>refreshingHoldings=true);
+    final refreshed=<MarketHolding>[],state=<MarketSymbol,String>{};
+    try{
+      final fetch=widget.previewMarket??MarketPrices.refresh;
+      final canFetchEtf=widget.previewMarket!=null||!holdings.any((item)=>item.symbol.isEtf)||await MarketPrices.hasEtfKey();
+      for(final item in holdings){
+        if(item.symbol.isEtf&&!canFetchEtf){
+          refreshed.add(item);state[item.symbol]='未更新 · 在 MDP 配置 EODHD';continue;
+        }
+        try{
+          final mark=await fetch(item.symbol,ledger.baseCurrency);
+          if(item.mark!=null&&mark.quote.asOf.isBefore(item.mark!.quote.asOf)){
+            refreshed.add(item);state[item.symbol]='返回较早报价 · 已保留原估值';continue;
+          }
+          refreshed.add(MarketHolding(item.symbol,item.quantity,mark:mark));
+          state[item.symbol]='已获取报价';
+        }catch(_){
+          refreshed.add(item);state[item.symbol]=item.mark==null?'更新失败 · 暂无报价':'更新失败 · 已保留先前报价';
+        }
+      }
+      if(!mounted)return;
+      await widget.db.saveHoldings(refreshed);
+      await _load();
+      if(mounted)setState(()=>holdingRefresh[book]=(time:DateTime.now(),state:state));
+    }finally{if(mounted)setState(()=>refreshingHoldings=false);}
+  });
 
   void openBill(LedgerPeriod p)=>setState((){
     recordCategory='';recordType='';recordPeriod=p;recordScope++;page=_HomeTab.records;
@@ -761,10 +844,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if(widget.previewArchive!=null)...[
       const SizedBox(height:12),settingsGroup([
         const Text('云备份 · 模拟数据',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+        if(cloudActivity[BackupProvider.cloudflare] case final status?)Text(status),
         Wrap(children:cloudArchiveActions(true)),
       ]),
     ],
-    if(!kIsWeb)...[
+    if(!kIsWeb&&widget.previewArchive==null)...[
       const SizedBox(height:12),settingsGroup([const Text('云备份',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
       Text(cloudLoaded?(cloudSelection.enabled.isEmpty?'未启用云备份':'已启用：${BackupProvider.values.where(cloudSelection.enabled.contains).map((p)=>p.label).join('、')}'):'正在读取配置',
         style:Theme.of(context).textTheme.bodySmall),
