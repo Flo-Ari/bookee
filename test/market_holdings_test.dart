@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:bookee/application/book_store.dart';
 import 'package:bookee/database_preview.dart';
 import 'package:bookee/domain/asset_totals.dart';
@@ -7,6 +9,7 @@ import 'package:bookee/infrastructure/exchange_rates.dart';
 import 'package:bookee/infrastructure/market_prices.dart';
 import 'package:bookee/main.dart';
 import 'package:bookee/workbook.dart';
+import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -26,7 +29,7 @@ void main() {
     final tether=await MarketPrices.refresh(MarketSymbol.usdt,'USD',client:client,crypto:CryptoQuotes.coinbase);
     expect(tether.quote.source,MarketSource.coinbase);
     expect(tether.value('1000','USD'),99850);
-    final etf=await MarketPrices.refresh(MarketSymbol.qqq,'USD',client:client,readEtfKey:()async=>'fixture-key');
+    final etf=await MarketPrices.refresh(MarketSymbol.qqq,'USD',client:client,readEodhdKey:()async=>'fixture-key');
     expect(etf.quote.source,MarketSource.eodhdClose);
     expect(etf.quote.asOf,DateTime.utc(2026,12,21));
     expect(calls,['/products/USDT-USD/ticker','/api/real-time/QQQ.US','/api/eod/QQQ.US']);
@@ -91,14 +94,88 @@ void main() {
     });
     await expectLater(
         MarketPrices.refresh(MarketSymbol.qqq, 'USD',
-            client: client, readEtfKey: () async => null),
+            client: client, readEodhdKey: () async => null),
         throwsStateError);
     expect(calls, 0);
     final mark = await MarketPrices.refresh(MarketSymbol.qqq, 'USD',
-        client: client, readEtfKey: () async => 'fixture-key');
+        client: client, readEodhdKey: () async => 'fixture-key');
     expect(mark.quote.source, MarketSource.eodhd);
     expect(mark.quote.asOf, asOf);
     expect(mark.value('0.125', 'USD'), 5628);
+  });
+
+  test('Nasdaq shares use their own USD quote and the ledger FX rate', () async {
+    final paths=<String>[];
+    final client=MockClient((request) async {
+      expect(request.url.host,'eodhd.com');
+      paths.add(request.url.path);
+      final ticker=request.url.pathSegments.last;
+      if(ticker=='SPCX.US'&&request.url.path.contains('/real-time/')) {
+        return http.Response('{"code":"SPCX.US","close":"NA","timestamp":"NA"}',200);
+      }
+      if(ticker=='SPCX.US') {
+        return http.Response('[{"date":"2026-12-21","close":160}]',200);
+      }
+      return http.Response('{"code":"$ticker","close":200,"timestamp":${asOf.millisecondsSinceEpoch ~/ 1000}}',200);
+    });
+    for(final symbol in [MarketSymbol.nvda,MarketSymbol.tsla,MarketSymbol.spcx]) {
+      final mark=await MarketPrices.refresh(symbol,'CNY',
+        client:client, readEodhdKey:() async => 'fixture-key', crypto:CryptoQuotes.coinbase,
+        fetchFx:(from,to) async => ExchangeQuote.fromUsd({
+          'data': {'currency':'USD','rates':{'CNY':'7.2'}}
+        },from,to,asOf));
+      final spcx=symbol==MarketSymbol.spcx;
+      expect(mark.quote.source,spcx?MarketSource.eodhdClose:MarketSource.eodhd);
+      expect(mark.value('0.125','CNY'),spcx?14400:18000);
+    }
+    expect(paths,[
+      '/api/real-time/NVDA.US','/api/real-time/TSLA.US',
+      '/api/real-time/SPCX.US','/api/eod/SPCX.US',
+    ]);
+  });
+
+  test('SPCX never takes a different ticker and provides a manual option when missing', () async {
+    final wrongTicker=MockClient((_) async => http.Response(
+      '{"code":"TSLA.US","close":200,"timestamp":${asOf.millisecondsSinceEpoch ~/ 1000}}',200));
+    await expectLater(MarketPrices.refresh(MarketSymbol.spcx,'USD',client:wrongTicker,
+      readEodhdKey:() async => 'fixture-key'),throwsFormatException);
+    final unavailable=MockClient((_) async => http.Response('',404));
+    await expectLater(MarketPrices.refresh(MarketSymbol.spcx,'USD',client:unavailable,
+      readEodhdKey:() async => 'fixture-key'),throwsA(isA<StateError>().having(
+        (error)=>error.message,'message',contains('手动录入参考价'))));
+  });
+
+  test('stock holdings and USD marks restore across ledgers without relabeling older exports', () async {
+    final db=LedgerDatabase(seedTransactions:false);
+    await db.open();
+    final books=BookStore(db);
+    await books.initialize();
+    await books.saveHoldings([MarketHolding(MarketSymbol.usdt,'2.5')]);
+    final before=LedgerWorkbook.encode(await books.fullSnapshot());
+    String version(List<int> bytes)=>Excel.decodeBytes(bytes)['Meta'].rows[1][1]!.value.toString();
+    expect(version(before),'9');
+    final mark=MarketMark(MarketQuote('160',asOf,MarketSource.manual),
+      'USD',BigInt.one,BigInt.one,asOf);
+    await books.create('股票账本');
+    await books.setBaseCurrency('USD');
+    await books.saveHoldings([
+      MarketHolding(MarketSymbol.nvda,'0.125'),MarketHolding(MarketSymbol.tsla,'0.75'),
+      MarketHolding(MarketSymbol.spcx,'0.375',mark:mark),
+    ]);
+    final after=LedgerWorkbook.encode(await books.fullSnapshot());
+    expect(version(after),'10');
+    final mislabeled=Excel.decodeBytes(after);
+    mislabeled['Meta'].cell(CellIndex.indexByString('B2')).value=IntCellValue(9);
+    expect(()=>LedgerWorkbook.decode(Uint8List.fromList(mislabeled.encode()!)),throwsFormatException);
+    await books.restoreLibrary(LedgerWorkbook.decode(before));
+    expect((await books.snapshot()).holdings!.single.symbol,MarketSymbol.usdt);
+    await books.restoreLibrary(LedgerWorkbook.decode(after));
+    final snapshot=await books.fullSnapshot();
+    final holdings=snapshot.books!.single.data.holdings!;
+    expect(holdings.map((holding)=>holding.symbol),[MarketSymbol.nvda,MarketSymbol.tsla,MarketSymbol.spcx]);
+    expect(holdings.last.mark!.quote.source,MarketSource.manual);
+    expect(holdings.last.mark!.value(holdings.last.quantity,'USD'),6000);
+    expect(snapshot.holdings!.single.quantity,'2.5');
   });
 
   test(
@@ -213,5 +290,42 @@ void main() {
     expect(snapshot.assetTotals!.assetCents,2000);
     expect(find.byType(Celebration,skipOffstage:false),findsNothing);
     expect(find.text('¥365.00'),findsOneWidget);
+  });
+
+  testWidgets('compact picker scrolls to all three equities and saves a fractional SPCX position', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360,640));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final db=LedgerDatabase(seedTransactions:false);
+    await db.open();
+    await tester.pumpWidget(LedgerApp(db,previewMarket:(symbol,base) async {
+      expect((symbol,base),(MarketSymbol.spcx,'CNY'));
+      return MarketMark(MarketQuote('160',asOf,MarketSource.preview),base,BigInt.from(72),BigInt.from(10),asOf);
+    }));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('其他').last);
+    await tester.pumpAndSettle();
+    final open=find.byKey(const ValueKey('open-asset-entry'));
+    await tester.ensureVisible(open);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    for(final (symbol,icon) in [(MarketSymbol.nvda,Icons.memory),(MarketSymbol.tsla,Icons.electric_car),
+      (MarketSymbol.spcx,Icons.rocket_launch)]) {
+      final option=find.byKey(ValueKey('asset-project-${symbol.ticker}'));
+      await tester.ensureVisible(option);
+      expect(find.descendant(of:option,matching:find.byIcon(icon)),findsOneWidget);
+      expect(find.descendant(of:option,matching:find.text(symbol.title)),findsOneWidget);
+    }
+    await tester.tap(find.byKey(const ValueKey('asset-project-SPCX')));
+    await tester.pumpAndSettle();
+    expect(find.text('录入参考价'),findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('holding-quantity-SPCX')),'0.125');
+    await tester.tap(find.text('刷新 SPCX 报价'));
+    await tester.pumpAndSettle();
+    expect(find.text('估值 ¥144.00'),findsOneWidget);
+    await tester.tap(find.text('保存资产'));
+    await tester.pumpAndSettle();
+    final holding=(await db.snapshot()).holdings!.single;
+    expect(holding.symbol,MarketSymbol.spcx);
+    expect(holding.quantity,'0.125');
   });
 }

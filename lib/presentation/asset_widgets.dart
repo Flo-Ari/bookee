@@ -78,7 +78,10 @@ enum AssetProject {
   usdt("USDT",Icons.currency_exchange,null,MarketSymbol.usdt),
   btc("BTC",Icons.currency_bitcoin,null,MarketSymbol.btc),
   spy("SPY",Icons.show_chart,null,MarketSymbol.spy),
-  qqq("QQQ",Icons.stacked_line_chart,null,MarketSymbol.qqq);
+  qqq("QQQ",Icons.stacked_line_chart,null,MarketSymbol.qqq),
+  nvda("NVDA",Icons.memory,null,MarketSymbol.nvda),
+  tsla("TSLA",Icons.electric_car,null,MarketSymbol.tsla),
+  spcx("SPCX",Icons.rocket_launch,null,MarketSymbol.spcx);
 
   const AssetProject(this.name,this.icon,this.manual,[this.symbol]);
   final String name;
@@ -233,6 +236,7 @@ class _AssetEntryDialogState extends State<_AssetEntryDialog> {
           if(symbol!=null)...[
             position(symbol),
             if(symbol.isEtf)const Text("ETF 延迟报价或收盘价 · 在 MDP 配置个人 EODHD 密钥"),
+            if(symbol.isStock)const Text("美股延迟报价或收盘价 · 在 MDP 配置个人 EODHD 密钥"),
           ]else...[const SizedBox(height:12),manual(item)],
         ],
       )))),
@@ -280,7 +284,7 @@ class _MarketProvidersDialogState extends State<_MarketProvidersDialog> {
       const Text("CM · Coin Metrics · BTC / USDT 分钟参考价 · 无需密钥 · 10 次 / 6 秒 / IP"),
       const Text("CB · Coinbase Exchange · BTC / USDT 最近 USD 成交 · 无需密钥 · 10 次 / 秒 / IP"),
       const Divider(),
-      const Text("EODHD · SPY / QQQ · 免费个人密钥，20 次 / 天 · 延迟约 15–20 分钟，权限不足时使用可用收盘价"),
+      const Text("EODHD · SPY / QQQ / NVDA / TSLA / SPCX · 免费个人密钥每天 20 次，提供可用的收盘价。具备延迟行情权限时约延迟 15–20 分钟。"),
       if(widget.preview)const Text("预览使用模拟报价。")else...[
         const SizedBox(height:8),
         Text(widget.hasKey?"EODHD 密钥已保存在此设备":"尚未配置 EODHD 密钥"),
