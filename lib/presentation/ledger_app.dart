@@ -79,7 +79,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<LedgerBook> books=[];
   int celebration=0;
   bool celebrating=false;
-  String get bookName=>books.where((b)=>b.id==widget.db.active).firstOrNull?.name??'默认账本';
   @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&!busy){_load();loadCloudSettings();}}
   @override void dispose(){WidgetsBinding.instance.removeObserver(this);super.dispose();}
   Future<void> initializeBooks()async{try{await widget.db.initialize();await _load();}catch(e){if(mounted)setState(()=>error=e.toString());}}
@@ -306,14 +305,21 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
   Widget cloudProviderRow(BackupProvider p){
     final enabled=cloudSelection.enabled.contains(p);
-    final canUse=p.isDrive?(!androidCloud||cloudAvailable[p]==true):cloudConfigured;
-    final status=p.isDrive?
-      (androidCloud?(!cloudAvailable.containsKey(p)?'正在检测云盘应用':canUse?'云盘已安装 · 账号在云盘中选择':'未安装云盘应用'):'账号及授权由云盘管理'):
-      (cloudConfigured?'已配置连接':'未配置连接');
+    final available=cloudAvailable[p];
+    final canUse=p.isDrive?(!androidCloud||available==true):cloudConfigured;
+    final status=switch(p){
+      BackupProvider.cloudflare=>cloudConfigured?'已配置连接':'未配置连接',
+      _ when androidCloud=>switch(available){
+        null=>'正在检测云盘应用',
+        true=>'云盘已安装',
+        false=>'未安装云盘应用',
+      },
+      _=>null,
+    };
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SwitchListTile(key:ValueKey('cloud-provider-${p.name}'),contentPadding:EdgeInsets.zero,
         secondary:Icon(p.isDrive?Icons.cloud_outlined:Icons.dns_outlined),
-        title:Text(p.label),subtitle:Text(status),value:enabled,
+        title:Text(p.label),subtitle:status==null?null:Text(status),value:enabled,
         onChanged:busy||!cloudLoaded?null:(v)=>enableCloud(p,v)),
       if(enabled)...[
         if(cloudActivity[p]!=null)Padding(padding:const EdgeInsets.only(left:4,bottom:4),
@@ -368,12 +374,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       child:GlassBackdrop(child:Stack(fit:StackFit.expand,children:[Scaffold(backgroundColor:Colors.transparent,
       body:CurrencyScope(code:data?.baseCurrency??'CNY',child:TotalsVisibility(hidden:hideTotals,child:SafeArea(bottom:false,child:data==null
         ? Center(child:error==null?const CircularProgressIndicator():Text('读取失败：$error'))
-        : Column(children:[
-          if(page<=2)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,2),child:Row(children:[
-            TextButton.icon(key:const ValueKey('book-selector'),onPressed:busy?null:manageBooks,icon:const Icon(Icons.book_outlined,size:18),label:Text(bookName)),
-            const Spacer(),
-          ])),
-          Expanded(child:IndexedStack(index:page,children:[
+        : IndexedStack(index:page,children:[
           RecordsPane(data!,key:ValueKey(recordScope),initialType:recordType,initialCategory:recordCategory,initialPeriod:recordPeriod,
             onEdit:edit,onDelete:delete,onToggleTotals:()=>toggleTotals(!hideTotals)),
           overview(),
@@ -384,7 +385,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onDeleteAnnual:(b)async{if(await confirm('删除预算？','仅移除预算，不影响账单。'))await action(()async{
               await widget.db.removeAnnualBudget(b.year,b.category);await _load();notice('预算已删除');});}),
           settings(),
-        ]))])))),
+        ])))),
       floatingActionButton:page<=1&&data!=null?FloatingActionButton.extended(
         onPressed:busy?null:()=>edit(),
         icon:const Icon(Icons.add),label:const Text('记一笔')):null,
@@ -460,18 +461,24 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Widget overview(){
-    final s=data!;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Padding(padding:const EdgeInsets.fromLTRB(16,6,16,0),child:SegmentedButton<String>(
+        key:const ValueKey('overview-period-selector'),segments:const [
+        ButtonSegment(value:'day',label:Text('日账单')),
+        ButtonSegment(value:'month',label:Text('月账单')),
+        ButtonSegment(value:'year',label:Text('年账单')),
+      ],selected:{billMode},showSelectedIcon:false,onSelectionChanged:(v)=>setState(()=>billMode=v.first))),
+      Expanded(child:overviewContent(data!)),
+    ]);
+  }
+
+  Widget overviewContent(LedgerSnapshot s){
     final sums=totalsFor(s,period,type);
     final rows=sums.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
     final total=rows.fold<int>(0,(n,e)=>n+e.value);
     final other=s.history.any((h)=>h.year==period.anchor.year);
-    return ListView(padding:const EdgeInsets.fromLTRB(16,6,16,100),children:[
-      SegmentedButton<String>(segments:const [
-        ButtonSegment(value:'day',label:Text('日账单')),
-        ButtonSegment(value:'month',label:Text('月账单')),
-        ButtonSegment(value:'year',label:Text('年账单')),
-      ],selected:{billMode},showSelectedIcon:false,onSelectionChanged:(v)=>setState(()=>billMode=v.first)),
-      const SizedBox(height:10),
+    return ListView(key:ValueKey('overview-content-$billMode'),primary:false,
+      padding:const EdgeInsets.fromLTRB(16,10,16,100),children:[
       billContent(s),
       const SizedBox(height:20),
       Row(children:[
@@ -598,7 +605,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       item(Icons.repeat,'定时记账',manageRecurring),
       item(Icons.book_outlined,'账本管理',manageBooks),
       ListTile(key:const ValueKey('base-currency-setting'),contentPadding:EdgeInsets.zero,leading:const Icon(Icons.currency_exchange),
-        title:const Text('基础货币'),subtitle:Text('$bookName · ${currencyTitle(data?.baseCurrency??'CNY')}'),
+        title:const Text('基础货币'),subtitle:Text(currencyTitle(data?.baseCurrency??'CNY')),
         trailing:const Icon(Icons.chevron_right),onTap:busy?null:chooseBaseCurrency),]),
     const SizedBox(height:12),
     settingsGroup([const Text('文件迁移',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),

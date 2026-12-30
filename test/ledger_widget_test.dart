@@ -1,9 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bookee/database_preview.dart';
 import 'package:bookee/main.dart';
+import 'package:bookee/domain/asset_totals.dart';
+import 'package:bookee/domain/cloud_selection.dart';
 import 'package:bookee/domain/models.dart';
 import 'package:bookee/application/entry_feedback.dart';
+import 'package:bookee/infrastructure/drive_backup.dart';
 
 void main() {
   testWidgets('aggregate privacy persists without modifying individual bills',(tester) async {
@@ -24,17 +28,46 @@ void main() {
     await tester.binding.setSurfaceSize(null);
   });
 
-  testWidgets('create and switch ledger and attach tags to an entry',(tester) async {
+  testWidgets('manage ledgers only in Settings and refresh the active ledger',(tester) async {
     await tester.binding.setSurfaceSize(const Size(420,900));
     final store=LedgerDatabase(seedTransactions:false);
     await store.open();
     await store.save(LedgerEntry(id:'old',type:'expense',category:'餐饮',note:'旧账单',date:dateKey(DateTime.now()),cents:100));
+    await store.setPreference(AssetTotals.preferenceKey,const AssetTotals(10000,0).encode());
     await tester.pumpWidget(LedgerApp(store));await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('book-selector')));await tester.pumpAndSettle();
+    Future<void> tab(String name) async {
+      await tester.tap(find.widgetWithText(NavigationDestination,name));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book-selector')),findsNothing);
+      expect(find.textContaining('默认账本'),findsNothing);
+      expect(find.textContaining('出行'),findsNothing);
+    }
+    Future<void> manage() async {
+      await tab('设置');
+      final item=find.text('账本管理');
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(find.text('默认账本'),findsOneWidget);
+    }
+
+    await tab('明细');
+    expect(find.text('旧账单'),findsOneWidget);
+    await tab('概览');
+    expect(find.text('1.00').hitTestable(),findsOneWidget);
+    await tab('其他');
+    final netAssets=find.byKey(const ValueKey('asset-净资产'));
+    expect(tester.widget<Text>(netAssets).data,'¥100.00');
+    await manage();
     await tester.tap(find.text('新建账本'));await tester.pumpAndSettle();
     expect(find.text('选择账本模板'),findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('book-template-custom')));await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'出行');await tester.tap(find.text('保存'));await tester.pumpAndSettle();
+    await tab('概览');
+    expect(find.text('暂无账单'),findsOneWidget);
+    await tab('其他');
+    expect(tester.widget<Text>(netAssets).data,'¥0.00');
+    await tab('明细');
     expect(find.text('旧账单'),findsNothing);
     await tester.tap(find.text('记一笔'));await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
@@ -48,12 +81,180 @@ void main() {
     final snapshot=await store.snapshot();
     expect(snapshot.entries.single.id,'old');
     expect(snapshot.books!.single.data.entries.single.tags,['旅行']);
-    await tester.tap(find.byKey(const ValueKey('book-selector')));await tester.pumpAndSettle();
+    await manage();
+    await tester.tap(find.byTooltip('重命名 出行'));await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField),'旅行账本');
+    await tester.tap(find.text('保存'));await tester.pumpAndSettle();
+    await manage();
+    expect(find.text('旅行账本'),findsOneWidget);
     await tester.tap(find.text('默认账本'));await tester.pumpAndSettle();
+    await tab('明细');
     expect(find.text('旧账单'),findsOneWidget);
     expect(find.text('#旅行'),findsNothing);
+    await manage();
+    await tester.tap(find.byTooltip('删除 旅行账本'));await tester.pumpAndSettle();
+    await tester.tap(find.text('确认'));await tester.pumpAndSettle();
+    await manage();
+    expect(find.text('旅行账本'),findsNothing);
+    expect((await store.snapshot()).books,isEmpty);
     await tester.binding.setSurfaceSize(null);
   });
+
+  testWidgets('records summary and filters stay above the scrolling entries', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360,640));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.padding=const FakeViewPadding(top:24);
+    addTearDown(tester.view.resetPadding);
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    final now=DateTime.now();
+    for(var i=0;i<24;i++){
+      await store.save(LedgerEntry(id:'long-$i',type:'expense',category:'餐饮',note:'行 $i',
+        date:dateKey(DateTime(now.year,now.month,i%3+1)),cents:100+i));
+    }
+    await tester.pumpWidget(LedgerApp(store));
+    await tester.pumpAndSettle();
+    final summary=find.byKey(const ValueKey('records-summary'));
+    final toolbar=find.byKey(const ValueKey('records-toolbar'));
+    final list=find.byKey(const ValueKey('records-list'));
+    final headerRect=tester.getRect(summary),toolbarRect=tester.getRect(toolbar);
+    expect(headerRect.top,greaterThanOrEqualTo(24));
+    expect(tester.getTopLeft(list).dy,toolbarRect.bottom);
+    expect(tester.getBottomRight(list).dy,lessThanOrEqualTo(tester.getTopLeft(find.byType(NavigationBar)).dy));
+    final position=tester.state<ScrollableState>(find.descendant(of:list,matching:find.byType(Scrollable))).position;
+    await tester.drag(list,const Offset(0,-350));
+    await tester.pumpAndSettle();
+    expect(position.pixels,greaterThan(200));
+    expect(tester.getRect(summary),headerRect);
+    expect(tester.getRect(toolbar),toolbarRect);
+
+    await tester.tap(find.byTooltip('搜索账单'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField),'行 23');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of:list,matching:find.text('行 23')).hitTestable(),findsOneWidget);
+    expect(position.maxScrollExtent,0);
+    await tester.enterText(find.byType(TextField),'无匹配记录');
+    await tester.pumpAndSettle();
+    expect(find.text('没有符合条件的账单').hitTestable(),findsOneWidget);
+    expect(tester.getRect(summary),headerRect);
+  });
+
+  testWidgets('records date fits tightly beside large totals on a narrow screen', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320,640));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final date=DateTime(2199,12,28);
+    const cents=AssetTotals.maxCents;
+    final entries=[
+      LedgerEntry(id:'in',type:'income',category:'工资',note:'',date:dateKey(date),cents:cents),
+      LedgerEntry(id:'out',type:'expense',category:'餐饮',note:'',date:dateKey(date),cents:cents),
+    ];
+    final snapshot=LedgerSnapshot([],entries,{'income':['工资'],'expense':['餐饮']});
+    final summary=find.byKey(const ValueKey('records-summary'));
+    final picker=find.byKey(const ValueKey('records-period-picker'));
+    final divider=find.byKey(const ValueKey('records-summary-divider'));
+    for(final (period,label) in [
+      (LedgerPeriod('月',DateTime(2199,1)),'1月'),
+      (LedgerPeriod('月',date),'12月'),
+      (LedgerPeriod('日',date),'12月28日'),
+      (LedgerPeriod('年',date),'全年'),
+      (LedgerPeriod('周',date),LedgerPeriod('周',date).label),
+    ]){
+      await tester.pumpWidget(MaterialApp(home:Scaffold(body:RecordsPane(snapshot,key:ValueKey(period),
+        initialPeriod:period,onEdit:(_){},onDelete:(_){}))));
+      await tester.pumpAndSettle();
+      final pickerRect=tester.getRect(picker),dividerRect=tester.getRect(divider);
+      expect(dividerRect.left-pickerRect.right,4);
+      for(final value in ['2199年',label]){
+        final text=find.descendant(of:picker,matching:find.text(value));
+        final rect=tester.getRect(text);
+        expect(tester.widget<Text>(text).maxLines,1);
+        expect(rect.left,greaterThanOrEqualTo(pickerRect.left));
+        expect(rect.right,lessThanOrEqualTo(pickerRect.right+.01));
+      }
+      final amounts=find.descendant(of:summary,matching:find.text(label=='1月'?'¥0.00':'¥9999999999.99'));
+      expect(amounts,findsNWidgets(2));
+      final totals=find.ancestor(of:amounts,matching:find.byType(FittedBox));
+      final income=tester.getRect(totals.first),expense=tester.getRect(totals.last);
+      expect(income.left,dividerRect.right+10);
+      expect(expense.right,tester.getRect(summary).right-18);
+      expect(income.width,closeTo(expense.width,.01));
+      if(label=='1月')expect(pickerRect.width,lessThan((tester.getSize(summary).width-61)/3));
+      expect(tester.getRect(amounts.first).right,lessThanOrEqualTo(income.right+.01));
+      expect(tester.getRect(amounts.last).right,lessThanOrEqualTo(expense.right+.01));
+      expect(tester.takeException(),isNull);
+    }
+  });
+
+  testWidgets('overview period row stays fixed across scrolling and period changes', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360,640));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    final year=DateTime.now().year;
+    for(var month=1;month<=12;month++){
+      await store.save(LedgerEntry(id:'overview-$month',type:'expense',category:'餐饮',note:'',
+        date:dateKey(DateTime(year,month,1)),cents:month*100));
+    }
+    await tester.pumpWidget(LedgerApp(store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('概览'));
+    await tester.pumpAndSettle();
+    final row=find.byKey(const ValueKey('overview-period-selector'));
+    final rowRect=tester.getRect(row);
+    for(final (mode,title) in [('month','月账单'),('day','日账单'),('year','年账单')]){
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+      final content=find.byKey(ValueKey('overview-content-$mode'));
+      final position=tester.state<ScrollableState>(find.descendant(of:content,matching:find.byType(Scrollable)).first).position;
+      expect(position.pixels,0);
+      expect(tester.getTopLeft(content).dy,rowRect.bottom);
+      await tester.drag(content,const Offset(0,-250));
+      await tester.pumpAndSettle();
+      expect(position.pixels,greaterThan(100));
+      expect(tester.getRect(row),rowRect);
+      expect(find.text(title).hitTestable(),findsOneWidget);
+    }
+  });
+
+  // The cloud backup panel is available only on native builds.
+  testWidgets('cloud backup shows controls and activity without account explanations', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,900));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final messenger=tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(DriveBackup.channel,(call) async =>
+      call.method=='cloudAppAvailable' && call.arguments['provider']=='googleDrive');
+    addTearDown(()=>messenger.setMockMethodCallHandler(DriveBackup.channel,null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    await store.setPreference(CloudSelection.key,CloudSelection([BackupProvider.googleDrive]).encode());
+    const activity='已转交，上传待确认 · 2026-10-01 12:00';
+    await store.setPreference('cloud_last_googleDrive',activity);
+    await tester.pumpWidget(LedgerApp(store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    final google=find.byKey(const ValueKey('cloud-provider-googleDrive'));
+    final settings=find.byKey(const ValueKey('settings-list'));
+    await tester.scrollUntilVisible(google,250,scrollable:find.descendant(of:settings,matching:find.byType(Scrollable)));
+    await tester.pumpAndSettle();
+    expect(find.text('云备份'),findsOneWidget);
+    expect(find.text(activity),findsOneWidget);
+    for(final label in ['打开云盘','备份','恢复']){
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton,label)).onPressed,isNotNull);
+    }
+    if(defaultTargetPlatform==TargetPlatform.android){
+      expect(find.text('云盘已安装'),findsOneWidget);
+      expect(find.text('未安装云盘应用'),findsOneWidget);
+    }else{
+      expect(tester.widget<SwitchListTile>(google).subtitle,isNull);
+    }
+    for(final copy in ['已交给云盘','本应用可上传新文件','账号在云盘中选择','账号及授权由云盘管理']){
+      expect(find.textContaining(copy),findsNothing);
+    }
+  },skip:kIsWeb,variant:const TargetPlatformVariant({TargetPlatform.android,TargetPlatform.iOS}));
 
   testWidgets('entry cues are distinct; complete only after successful persistence, no success toast',(tester) async {
     await tester.binding.setSurfaceSize(const Size(420,900));

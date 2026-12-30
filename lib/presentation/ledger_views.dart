@@ -68,23 +68,32 @@ class _RecordsPaneState extends State<RecordsPane>{
     final p=period;
     final top=p==null?'日期':'${p.anchor.year}年';
     final label=p==null?'全部':p.kind=='月'?'${p.anchor.month}月':p.kind=='年'?'全年':p.kind=='日'?'${p.anchor.month}月${p.anchor.day}日':p.label;
-    Widget amount(String name,int cents,Color color)=>Expanded(flex:2,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Widget amount(String name,int cents,Color color)=>Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(name,style:TextStyle(fontSize:12,color:scheme.onSurfaceVariant)),
       const SizedBox(height:6),
       FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text('${currencyMark(context)}${displayTotal(context,cents)}',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600,color:color))),
     ]));
     return GlassPanel(key:const ValueKey('records-summary'),padding:const EdgeInsets.fromLTRB(18,12,18,16),
-      child:Row(children:[
-        Expanded(flex:2,child:InkWell(key:const ValueKey('records-period-picker'),onTap:pickPeriod,borderRadius:BorderRadius.circular(8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(top,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12)),
-          const SizedBox(height:5),Row(children:[Flexible(child:Text(label,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:p?.kind=='月'?23:16,fontWeight:FontWeight.w700))),const Icon(Icons.arrow_drop_down,size:20)]),
-        ]))),
-        Container(width:1,height:36,color:scheme.outlineVariant),
-        const SizedBox(width:14),
+      child:LayoutBuilder(builder:(context,constraints)=>Row(children:[
+        // Use the selector's natural width and scale long date ranges on narrow screens.
+        ConstrainedBox(constraints:BoxConstraints(maxWidth:constraints.maxWidth/2),
+          child:InkWell(key:const ValueKey('records-period-picker'),onTap:pickPeriod,borderRadius:BorderRadius.circular(8),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+                child:Text(top,maxLines:1,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
+              const SizedBox(height:5),
+              FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Row(mainAxisSize:MainAxisSize.min,children:[
+                Text(label,maxLines:1,style:TextStyle(fontSize:p?.kind=='月'?23:16,fontWeight:FontWeight.w700)),
+                const Icon(Icons.arrow_drop_down,size:20),
+              ])),
+            ]))),
+        const SizedBox(width:4),
+        Container(key:const ValueKey('records-summary-divider'),width:1,height:36,color:scheme.outlineVariant),
+        const SizedBox(width:10),
         amount('收入',flow.income,scheme.primary),
         const SizedBox(width:10),
         amount('支出',flow.expense,scheme.onSurface),
-      ]));
+      ])));
   }
   @override Widget build(BuildContext context){
     final s=widget.data,scheme=Theme.of(context).colorScheme;
@@ -95,35 +104,39 @@ class _RecordsPaneState extends State<RecordsPane>{
     final groups=<String,List<LedgerEntry>>{};
     for(final e in entries){groups.putIfAbsent(e.date,()=>[]).add(e);}
     final filtered=type.isNotEmpty||category.isNotEmpty||search.text.isNotEmpty||tag.isNotEmpty;
-    return ListView(padding:const EdgeInsets.fromLTRB(0,8,0,100),children:[
-      Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:summary(cashFlow(entries),scheme)),
-      Padding(padding:const EdgeInsets.fromLTRB(12,8,8,6),child:Row(children:[
-        Expanded(flex:3,child:CategoryGridChoice(key:const ValueKey('records-category-filter'),value:category,values:['',...categories],label:(v)=>v.isEmpty?'全部分类':v,
-          icon:(v)=>v.isEmpty?Icons.grid_view_outlined:iconFor(v,s.icon(type.isEmpty?(s.categories['expense']?.contains(v)==true?'expense':'income'):type,v)),onChange:(v)=>setState(()=>category=v))),
-        const SizedBox(width:5),
-        Expanded(flex:2,child:CompactChoice<String>(value:type,values:const ['','expense','income'],label:(v)=>v=='expense'?'支出':v=='income'?'收入':'全部',onChange:(v)=>setState((){type=v;category='';}))),
-        if(widget.onToggleTotals!=null)IconButton(tooltip:TotalsVisibility.of(context)?'显示总金额':'隐藏总金额',onPressed:widget.onToggleTotals,icon:Icon(TotalsVisibility.of(context)?Icons.visibility_off_outlined:Icons.visibility_outlined)),
-        IconButton(tooltip:'搜索账单',onPressed:()=>setState(()=>searching=!searching),icon:Icon(searching?Icons.search_off:Icons.search)),
-      ])),
-      if(tagChoices.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Align(alignment:Alignment.centerLeft,
-        child:CompactChoice<String>(value:tagChoices.contains(tag)?tag:'',values:['',...tagChoices],label:(v)=>v.isEmpty?'全部标签':'#$v',icon:(_)=>Icons.label_outline,onChange:(v)=>setState(()=>tag=v)))),
-      if(searching)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,10),child:TextField(controller:search,onChanged:(_)=>setState((){}),
-        decoration:InputDecoration(hintText:'搜索备注、标签、分类、日期或金额',prefixIcon:const Icon(Icons.search),
-          suffixIcon:search.text.isEmpty?null:IconButton(tooltip:'清空搜索',onPressed:()=>setState(search.clear),icon:const Icon(Icons.close))))),
-      if(filtered)Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
-        Expanded(child:Text('账单 · ${entries.length} 笔',style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
-        TextButton(onPressed:reset,child:const Text('清除筛选')),
-      ])),
-      if(entries.isEmpty)const Empty(icon:Icons.receipt_long_outlined,text:'没有符合条件的账单'),
-      for(final group in groups.entries)...[
-        Divider(height:1,color:scheme.outlineVariant.withValues(alpha:.55)),
-        Padding(padding:const EdgeInsets.fromLTRB(18,12,18,5),child:Row(children:[
-          Expanded(child:Text(_dayLabel(group.key),style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
-          Flexible(child:Text(_dayTotals(cashFlow(group.value)),textAlign:TextAlign.end,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:summary(cashFlow(entries),scheme)),
+      Column(key:const ValueKey('records-toolbar'),crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Padding(padding:const EdgeInsets.fromLTRB(12,8,8,6),child:Row(children:[
+          Expanded(flex:3,child:CategoryGridChoice(key:const ValueKey('records-category-filter'),value:category,values:['',...categories],label:(v)=>v.isEmpty?'全部分类':v,
+            icon:(v)=>v.isEmpty?Icons.grid_view_outlined:iconFor(v,s.icon(type.isEmpty?(s.categories['expense']?.contains(v)==true?'expense':'income'):type,v)),onChange:(v)=>setState(()=>category=v))),
+          const SizedBox(width:5),
+          Expanded(flex:2,child:CompactChoice<String>(value:type,values:const ['','expense','income'],label:(v)=>v=='expense'?'支出':v=='income'?'收入':'全部',onChange:(v)=>setState((){type=v;category='';}))),
+          if(widget.onToggleTotals!=null)IconButton(tooltip:TotalsVisibility.of(context)?'显示总金额':'隐藏总金额',onPressed:widget.onToggleTotals,icon:Icon(TotalsVisibility.of(context)?Icons.visibility_off_outlined:Icons.visibility_outlined)),
+          IconButton(tooltip:'搜索账单',onPressed:()=>setState(()=>searching=!searching),icon:Icon(searching?Icons.search_off:Icons.search)),
         ])),
-        for(final e in group.value)EntryTile(e,icon:s.icon(e.type,e.category),onEdit:()=>widget.onEdit(e),onDelete:()=>widget.onDelete(e)),
-      ],
-      if(s.history.isNotEmpty)Padding(padding:const EdgeInsets.all(16),child:Text('历史年度汇总无逐笔日期，不列入明细。',style:TextStyle(color:scheme.onSurfaceVariant,fontSize:11))),
+        if(tagChoices.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Align(alignment:Alignment.centerLeft,
+          child:CompactChoice<String>(value:tagChoices.contains(tag)?tag:'',values:['',...tagChoices],label:(v)=>v.isEmpty?'全部标签':'#$v',icon:(_)=>Icons.label_outline,onChange:(v)=>setState(()=>tag=v)))),
+        if(searching)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,10),child:TextField(controller:search,onChanged:(_)=>setState((){}),
+          decoration:InputDecoration(hintText:'搜索备注、标签、分类、日期或金额',prefixIcon:const Icon(Icons.search),
+            suffixIcon:search.text.isEmpty?null:IconButton(tooltip:'清空搜索',onPressed:()=>setState(search.clear),icon:const Icon(Icons.close))))),
+        if(filtered)Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
+          Expanded(child:Text('账单 · ${entries.length} 笔',style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
+          TextButton(onPressed:reset,child:const Text('清除筛选')),
+        ])),
+      ]),
+      Expanded(child:ListView(key:const ValueKey('records-list'),primary:false,padding:const EdgeInsets.only(bottom:100),children:[
+        if(entries.isEmpty)const Empty(icon:Icons.receipt_long_outlined,text:'没有符合条件的账单'),
+        for(final group in groups.entries)...[
+          Divider(height:1,color:scheme.outlineVariant.withValues(alpha:.55)),
+          Padding(padding:const EdgeInsets.fromLTRB(18,12,18,5),child:Row(children:[
+            Expanded(child:Text(_dayLabel(group.key),style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
+            Flexible(child:Text(_dayTotals(cashFlow(group.value)),textAlign:TextAlign.end,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
+          ])),
+          for(final e in group.value)EntryTile(e,icon:s.icon(e.type,e.category),onEdit:()=>widget.onEdit(e),onDelete:()=>widget.onDelete(e)),
+        ],
+        if(s.history.isNotEmpty)Padding(padding:const EdgeInsets.all(16),child:Text('历史年度汇总无逐笔日期，不列入明细。',style:TextStyle(color:scheme.onSurfaceVariant,fontSize:11))),
+      ])),
     ]);
   }
   String _dayLabel(String iso){
