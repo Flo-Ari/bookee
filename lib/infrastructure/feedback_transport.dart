@@ -42,7 +42,6 @@ class HttpFeedbackTransport implements FeedbackTransport {
           ..headers.addAll({
             'Idempotency-Key': submissionId,
             'Content-Type': 'application/json; charset=utf-8',
-            'User-Agent': 'Bookee-Feedback/1.0',
           })
           ..body = jsonEncode({'body': body});
     try {

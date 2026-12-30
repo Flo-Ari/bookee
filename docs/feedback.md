@@ -22,7 +22,7 @@ Bookee 使用现有 SQLite Durable Object 保存操作状态和正文摘要。Wo
 
 在 `cloud/feedback` 用 Node.js 22.19 或更新版本运行 `npm ci`、`npm test` 和 `npm run check`。Worker 测试运行于本地 Workerd，所有 GitHub 请求由测试模拟。`npm run check` 只执行 Wrangler dry run。
 
-依赖安装后，从仓库根目录运行以下命令。测试启动本地 Worker，使用无账号的全新反馈编辑器验证后端失败后恢复草稿、回执丢失后重试、原文逐字一致和单次写入。
+依赖安装后，从仓库根目录运行以下命令。Linux 需要 SQLite 开发库。测试启动本地 Worker，用无账号的全新客户端提交反馈，每次重试前关闭并重新打开本机 SQLite 数据库，验证草稿、编号和原文保持一致，且只写入一条评论。`test/settings_feedback_test.dart` 单独验证「设置 → 反馈」界面和显式发送操作。
 
 ```sh
 flutter test --dart-define=BOOKEE_TEST_WORKER=true test/settings_feedback_worker_test.dart
@@ -33,5 +33,7 @@ flutter test --dart-define=BOOKEE_TEST_WORKER=true test/settings_feedback_worker
 候选代码当前仅在本地验证。后续获准启用时，沿用 Workers Free 上的 `bookee-issue-feedback` 和专用 GitHub App。安装范围仅选择 `Flo-Ari/bookee`，仓库权限为 **Issues: Read and write** 和 GitHub 自动授予的 Metadata 读取权限。Worker 使用短时安装令牌并再次限定为 Bookee 仓库的 Issues 写入。该流程无需 OAuth、回调或 GitHub App client secret。[安装 GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app) · [安装令牌](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
 
 Worker 的普通变量为 `FEEDBACK_ORIGIN`（无路径和尾部斜杠）、`GITHUB_APP_CLIENT_ID` 和 `GITHUB_INSTALLATION_ID`。唯一所需的 Worker secret 为 `GITHUB_APP_PRIVATE_KEY`（PKCS#8 PEM）；密钥只通过受保护的环境录入。沿用 `FeedbackLedger` SQLite Durable Object 和限流命名空间 `1498959471`。保留 Durable Object 中的操作记录。[Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+
+若 GitHub 下载的密钥以 `BEGIN RSA PRIVATE KEY` 开头，可在受保护的环境用 `openssl pkcs8 -topk8 -nocrypt -in github-app.pem` 转换成 `BEGIN PRIVATE KEY` 格式，并将输出直接交给 Worker 的 secret 录入流程。
 
 在单独获准的部署后，`GET /healthz` 应返回 `200` 和 `feedbackConfigured: true`。此检查确认配置项存在，核对安装范围和权限时使用 GitHub 的只读管理信息。原生构建以 `BOOKEE_FEEDBACK_ORIGIN` 为反馈地址，未配置时仅提供本地草稿。

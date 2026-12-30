@@ -36,7 +36,8 @@ String _checkRequest(http.Request request, String body) {
   expect(request.method, 'POST');
   expect(request.url,
       Uri.parse('https://feedback.example.test/v1/apps/bookee/feedback'));
-  expect(request.headers['User-Agent'], 'Bookee-Feedback/1.0');
+  expect(request.headers.keys,
+      unorderedEquals(['Content-Type', 'Idempotency-Key']));
   expect(request.followRedirects, isFalse);
   expect(request.headers.containsKey('Authorization'), isFalse);
   expect(request.headers.containsKey('Cookie'), isFalse);

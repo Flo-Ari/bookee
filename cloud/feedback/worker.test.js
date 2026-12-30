@@ -124,6 +124,23 @@ test('pre-dispatch failure and expired installation token retain exact retry ID'
   assert.deepEqual(f.comments, [{ body }, { body }]);
 });
 
+test('honors previously stored operation receipts without a login identity', async () => {
+  const idFor = status => ({ sent: keyFor(1), pending: keyFor(2), rejected: keyFor(3) })[status];
+  const hash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))).toString('hex');
+  const kv = new Map();
+  for (const status of ['sent', 'pending', 'rejected']) {
+    kv.set(`operation:${idFor(status)}`, { actor: 'legacy-fixture', hash, status });
+  }
+  kv.put = () => assert.fail('A legacy receipt must never reserve a second send');
+  const ledger = new FeedbackLedger({ storage: { kv } }, {});
+  assert.deepEqual(await (await ledger.submit(idFor('sent'), body)).json(), {
+    submissionId: idFor('sent'), status: 'sent',
+  });
+  assert.equal((await ledger.submit(idFor('pending'), body)).status, 202);
+  assert.equal((await ledger.submit(idFor('rejected'), body)).status, 422);
+  assert.equal((await ledger.submit(idFor('sent'), 'changed')).status, 409);
+});
+
 test('respects durable upstream cooldown and never follows comment redirects', async t => {
   const throttled = await fixture(t, { post: () => new Response(null, { status: 429, headers: { 'Retry-After': '300' } }) });
   assert.equal((await throttled.send()).status, 429);
