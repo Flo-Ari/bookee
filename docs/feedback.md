@@ -30,10 +30,10 @@ flutter test --dart-define=BOOKEE_TEST_WORKER=true test/settings_feedback_worker
 
 ## 未来启用所需配置
 
-候选代码当前仅在本地验证。后续获准启用时，沿用 Workers Free 上的 `bookee-issue-feedback` 和专用 GitHub App。安装范围仅选择 `Flo-Ari/bookee`，仓库权限为 **Issues: Read and write** 和 GitHub 自动授予的 Metadata 读取权限。Worker 使用短时安装令牌并再次限定为 Bookee 仓库的 Issues 写入。该流程无需 OAuth、回调或 GitHub App client secret。[安装 GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app) · [安装令牌](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
+生产服务使用 Workers Free 上的 `bookee-issue-feedback` 和专用 GitHub App。安装范围仅选择 `Flo-Ari/bookee`，仓库权限为 **Issues: Read and write** 和 GitHub 自动授予的 Metadata 读取权限。Worker 使用短时安装令牌并再次限定为 Bookee 仓库的 Issues 写入。该流程无需 OAuth、回调或 GitHub App client secret。[安装 GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app) · [安装令牌](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
 
 Worker 的普通变量为 `FEEDBACK_ORIGIN`（无路径和尾部斜杠）、`GITHUB_APP_CLIENT_ID` 和 `GITHUB_INSTALLATION_ID`。唯一所需的 Worker secret 为 `GITHUB_APP_PRIVATE_KEY`（PKCS#8 PEM）；密钥只通过受保护的环境录入。沿用 `FeedbackLedger` SQLite Durable Object 和限流命名空间 `1498959471`。保留 Durable Object 中的操作记录。[Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
 
 若 GitHub 下载的密钥以 `BEGIN RSA PRIVATE KEY` 开头，可在受保护的环境用 `openssl pkcs8 -topk8 -nocrypt -in github-app.pem` 转换成 `BEGIN PRIVATE KEY` 格式，并将输出直接交给 Worker 的 secret 录入流程。
 
-在单独获准的部署后，`GET /healthz` 应返回 `200` 和 `feedbackConfigured: true`。此检查确认配置项存在，核对安装范围和权限时使用 GitHub 的只读管理信息。原生构建以 `BOOKEE_FEEDBACK_ORIGIN` 为反馈地址，未配置时仅提供本地草稿。
+在 `cloud/feedback` 运行 `npx wrangler deploy --keep-vars` 保留控制台配置的普通变量。部署后，`GET /healthz` 应返回 `200`。发布前确认 `feedbackConfigured: true`，并用 GitHub 的只读管理信息核对安装范围、权限和 #7 的开放状态。健康接口只确认 Worker 配置项存在。GitHub Actions 仓库变量 `BOOKEE_FEEDBACK_ORIGIN` 为原生构建提供反馈地址，未配置时仅提供本地草稿。

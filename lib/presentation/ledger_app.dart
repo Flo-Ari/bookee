@@ -463,14 +463,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         final name='bookee-${DateTime.now().millisecondsSinceEpoch}.xlsx';
         await DriveBackup.send(p,bytes,name);
         await recordCloudActivity(p,'上传待确认');
-        notice('请在${p.label}中确认账号及上传结果');
       }else if(AppUpdater.isIOS){
         final name='bookee-${DateTime.now().millisecondsSinceEpoch}.xlsx';
         final result=await Share.shareXFiles([XFile.fromData(bytes,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name:name)],
           fileNameOverrides:[name],sharePositionOrigin:shareOrigin);
         if(result.status!=ShareResultStatus.dismissed){
           await recordCloudActivity(p,'目标及上传待确认');
-          notice('请在${p.label}确认备份文件');
         }
       }else{throw UnsupportedError('当前平台不支持云盘备份');}
     });

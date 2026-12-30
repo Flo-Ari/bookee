@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bookee/database_preview.dart';
 import 'package:bookee/main.dart';
@@ -251,6 +252,8 @@ void main() {
     }
     await tester.pumpWidget(LedgerApp(store));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('明细'));
+    await tester.pumpAndSettle();
     final summary=find.byKey(const ValueKey('records-summary'));
     final toolbar=find.byKey(const ValueKey('records-toolbar'));
     final list=find.byKey(const ValueKey('records-list'));
@@ -359,8 +362,14 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(420,900));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
     final messenger=tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(DriveBackup.channel,(call) async =>
-      call.method=='cloudAppAvailable' && call.arguments['provider']=='googleDrive');
+    final uploads=<MethodCall>[];
+    messenger.setMockMethodCallHandler(DriveBackup.channel,(call) async {
+      if(call.method=='sendCloudWorkbook'){
+        uploads.add(call);
+        return null;
+      }
+      return call.method=='cloudAppAvailable' && call.arguments['provider']=='googleDrive';
+    });
     addTearDown(()=>messenger.setMockMethodCallHandler(DriveBackup.channel,null));
     final store=LedgerDatabase(seedTransactions:false);
     await store.open();
@@ -387,6 +396,15 @@ void main() {
       }
       expect(find.text('云盘已安装'),findsOneWidget);
       expect(find.text('未安装云盘应用'),findsOneWidget);
+      await tester.ensureVisible(find.text('上传新文件'));
+      await tester.tap(find.text('上传新文件'));
+      await tester.pumpAndSettle();
+      expect(find.text('请在Google Drive中确认账号和上传。'),findsOneWidget);
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+      expect(uploads.single.arguments['provider'],'googleDrive');
+      expect(find.textContaining('上传待确认 · '),findsOneWidget);
+      expect(find.byType(SnackBar),findsNothing);
     }else{
       expect(tester.widget<SwitchListTile>(google).subtitle,isNull);
     }
