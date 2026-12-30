@@ -1,4 +1,4 @@
-# bookee · 小书记账
+# bookee · 小书账本
 Android-first Flutter / SQLite offline ledger, Apache-2.0. Single public repository: Flo-Ari/bookee (source and APK releases). No real ledger data in Git, tags, APK, or preview.
 
 ## 功能
@@ -29,7 +29,7 @@ GitHub Actions 构建 browser-preview 和 android-debug-apk；调试构建仅保
 ## 发布
 Git 使用 SHA-1 对象 ID；新 APK 仅提供 SHA256SUMS 和 android-update.json（不另附 SHA1SUMS）。CI 使用同仓库内置 GITHUB_TOKEN 发布，无需额外发布令牌。永久 Android 签名以 GitHub Secrets 保存，不进入源码、APK 或账本。缺少签名时，CI 仅提供 Actions 构建工件，不创建 Release；可升级的 APK 与 android-update.json 只在永久签名构建通过后发布。
 
-Cloudflare 仅用于私有备份：配置 R2 私有 bucket、独立 BACKUP_TOKENS 后部署 cloud/，应用中填写 HTTPS URL 与独立令牌。Google Drive 和 OneDrive 走 Android 系统文件选择器；需云盘应用实际提供文档位置，并非直接 OAuth API。无自动上传。
+Cloudflare 仅用于私有备份。配置 R2 私有 bucket、独立 BACKUP_TOKENS 后部署 cloud/，应用中填写 HTTPS URL 与独立令牌。在「备份」中可选择更新近期快照或新建，更新现有快照需要新版 Worker。Google Drive 和 OneDrive 由云盘应用接收新文件并管理已有文件的替换。备份由用户手动触发。
 
 - 其他页的资产与负债总额手动维护、净资产自动计算；本机存储并随 XLSX v5/手动云备份迁移；导入旧版账本时保留已有资产。
 
@@ -44,6 +44,6 @@ Android 发布仅使用 android-update.json；客户端仍支持读取历史版�
 ### 账本与定时功能
 
 - 明细顶部选择账本，可新建、切换、重命名及删除非默认账本，各账本独立统计。旧账单自动保留于默认账本。
-- 记一笔的备注旁可选择或创建标签；明细按标签筛选并显示汇总。
+- 冷启动进入「记账」。备注旁可选择或创建标签，明细可按标签筛选并显示汇总。
 - 备份页的定时记账提供每日、每周、每月、每年自动补记。启动或返回前台时补记，规则游标和账单在同一 SQLite 事务保存。每日提醒需要系统通知权限。
 - XLSX v6 同时备份全部账本、规则和标签；继续支持 v1–v5 导入。详见 docs/data-contract.md。

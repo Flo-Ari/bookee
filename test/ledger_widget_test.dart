@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +13,136 @@ import 'package:bookee/application/entry_feedback.dart';
 import 'package:bookee/infrastructure/drive_backup.dart';
 
 void main() {
+  testWidgets('horizontal tab swipes preserve child gestures and selected tabs', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360,640));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);await store.open();
+    for(var i=0;i<8;i++){
+      await store.save(LedgerEntry(id:'note-$i',type:'expense',category:'餐饮',note:'很长的示例速记备注 $i',date:dateKey(DateTime.now()),cents:100));
+    }
+    await tester.pumpWidget(LedgerApp(store));await tester.pumpAndSettle();
+    int selected()=>tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
+    final entry=find.byKey(const ValueKey('entry-tab-content'));
+    await tester.dragFrom(tester.getCenter(entry),const Offset(150,0));await tester.pumpAndSettle();
+    expect(selected(),0);
+    await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
+    final notes=find.byKey(const ValueKey('recent-entry-notes'));
+    await tester.drag(notes,const Offset(-200,0));await tester.pumpAndSettle();
+    expect(selected(),0);
+    final noteScroller=find.descendant(of:notes,matching:find.byType(Scrollable));
+    expect(tester.state<ScrollableState>(noteScroller).position.pixels,greaterThan(0));
+    await tester.dragFrom(tester.getTopLeft(entry)+const Offset(280,70),const Offset(-170,0));await tester.pumpAndSettle();
+    expect(selected(),1);
+    await tester.dragFrom(const Offset(100,350),const Offset(170,0));await tester.pumpAndSettle();
+    expect(selected(),0);
+    expect(find.byKey(const ValueKey('amount-keypad')),findsOneWidget);
+    await tester.tap(find.text('概览'));await tester.pumpAndSettle();
+    expect(selected(),2);
+  });
+
+  testWidgets('cold launch honors a muted first open and save', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,900));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    await store.setPreference('entry_sound','off');
+    final played=<EntryCue>[];
+    var unlocks=0;
+    await tester.pumpWidget(LedgerApp(store,feedback:played.add,unlockAudio:()=>unlocks++));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('amount-key-1')));await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('amount-key-done')));await tester.pumpAndSettle();
+    expect((await store.snapshot()).entries.single.cents,100);
+    expect(played,isEmpty);
+    expect(unlocks,0);
+  });
+
+  testWidgets('confetti moves inward from both display edges', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Celebration(onEnd: () {})));
+    final confetti=find.descendant(of:find.byType(Celebration),matching:find.byType(CustomPaint));
+
+    Future<(double,double)> centers() async {
+      const width=160,height=200;
+      final recorder=ui.PictureRecorder();
+      tester.widget<CustomPaint>(confetti).painter!.paint(ui.Canvas(recorder),const Size(160,200));
+      final picture=recorder.endRecording();
+      final pixels=await tester.runAsync(()async{
+        final image=await picture.toImage(width,height);
+        final bytes=await image.toByteData();
+        image.dispose();
+        return bytes;
+      });
+      picture.dispose();
+      final left=<int>[],right=<int>[];
+      for(var y=0;y<height;y++){
+        for(var x=0;x<width;x++){
+          if(pixels!.getUint8((y*width+x)*4+3)>127){
+            (x<width/2?left:right).add(x);
+          }
+        }
+      }
+      expect(left,isNotEmpty);
+      expect(right,isNotEmpty);
+      return (left.reduce((a,b)=>a+b)/left.length,right.reduce((a,b)=>a+b)/right.length);
+    }
+
+    await tester.pump(const Duration(milliseconds:180));
+    final (earlyLeft,earlyRight)=await centers();
+    await tester.pump(const Duration(milliseconds:310));
+    final (laterLeft,laterRight)=await centers();
+    expect(earlyLeft,lessThan(24));
+    expect(earlyRight,greaterThan(136));
+    expect(laterLeft,greaterThan(earlyLeft+10));
+    expect(laterRight,lessThan(earlyRight-10));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('leaving entry during a pending save cancels its confetti', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360,640));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=_SoundTestStore()..gate=Completer<void>();
+    await store.open();
+    await tester.pumpWidget(LedgerApp(store));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('amount-key-1')));await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('amount-key-done')));await tester.pump();
+    await tester.tap(find.text('明细'));await tester.pump(const Duration(milliseconds:350));
+    await tester.tap(find.text('记账'));await tester.pump(const Duration(milliseconds:350));
+    store.gate!.complete();await tester.pump();await tester.pump();
+    expect(find.byType(Celebration,skipOffstage:false),findsNothing);
+    expect((await store.snapshot()).entries.single.cents,100);
+  });
+
+  testWidgets('ledger background follows the saved appearance and live switches', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420,900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    await store.setPreference('theme','dark');
+    await tester.pumpWidget(LedgerApp(store));
+    await tester.pumpAndSettle();
+
+    final backdrop=find.byType(GlassBackdrop);
+    void expectBackground(Color color) {
+      final theme=Theme.of(tester.element(backdrop));
+      expect(theme.scaffoldBackgroundColor,color);
+      expect(theme.colorScheme.surface,color);
+      expect(tester.widget<ColoredBox>(find.descendant(
+        of:backdrop,matching:find.byType(ColoredBox)).first).color,color);
+    }
+
+    expectBackground(Colors.black);
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('深色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('浅色'));
+    await tester.pumpAndSettle();
+    expectBackground(Colors.white);
+    expect(await store.preference('theme'),'light');
+  });
+
   testWidgets('aggregate privacy persists without modifying individual bills',(tester) async {
     await tester.binding.setSurfaceSize(const Size(420,900));
     final store=LedgerDatabase(seedTransactions:false);
@@ -17,6 +150,7 @@ void main() {
     await store.save(LedgerEntry(id:'privacy-test',type:'expense',category:'餐饮',note:'午餐',date:dateKey(DateTime.now()),cents:1234));
     await tester.pumpWidget(LedgerApp(store));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('明细'));await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('隐藏总金额'));await tester.pumpAndSettle();
     expect(await store.preference('hide_totals'),'on');
     expect(find.text('¥••••'),findsNWidgets(2));
@@ -69,7 +203,7 @@ void main() {
     expect(tester.widget<Text>(netAssets).data,'¥0.00');
     await tab('明细');
     expect(find.text('旧账单'),findsNothing);
-    await tester.tap(find.text('记一笔'));await tester.pumpAndSettle();
+    await tab('记账');
     await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('添加标签'));await tester.pumpAndSettle();
     await tester.enterText(find.descendant(of:find.byType(AlertDialog),matching:find.byType(TextField)),'旅行');
@@ -77,6 +211,7 @@ void main() {
     await tester.tap(find.descendant(of:find.byType(AlertDialog),matching:find.text('完成')));await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('amount-key-2')));await tester.pump();
     await tester.tap(find.byKey(const ValueKey('amount-key-done')));await tester.pumpAndSettle();
+    await tester.tap(find.text('明细'));await tester.pumpAndSettle();
     expect(find.text('#旅行'),findsOneWidget);
     final snapshot=await store.snapshot();
     expect(snapshot.entries.single.id,'old');
@@ -230,7 +365,9 @@ void main() {
     final store=LedgerDatabase(seedTransactions:false);
     await store.open();
     await store.setPreference(CloudSelection.key,CloudSelection([BackupProvider.googleDrive]).encode());
-    const activity='已转交，上传待确认 · 2026-10-01 12:00';
+    final activity=defaultTargetPlatform==TargetPlatform.android
+      ?'已交给云盘 · 请在 Google Drive 核对保存结果 · 2026-10-01 12:00'
+      :'已转交，上传待确认 · 2026-10-01 12:00';
     await store.setPreference('cloud_last_googleDrive',activity);
     await tester.pumpWidget(LedgerApp(store));
     await tester.pumpAndSettle();
@@ -241,11 +378,13 @@ void main() {
     await tester.scrollUntilVisible(google,250,scrollable:find.descendant(of:settings,matching:find.byType(Scrollable)));
     await tester.pumpAndSettle();
     expect(find.text('云备份'),findsOneWidget);
-    expect(find.text(activity),findsOneWidget);
-    for(final label in ['打开云盘','备份','恢复']){
-      expect(tester.widget<TextButton>(find.widgetWithText(TextButton,label)).onPressed,isNotNull);
-    }
+    expect(find.text('上传待确认 · 2026-10-01 12:00'),findsOneWidget);
+    expect(await store.preference('cloud_last_googleDrive'),activity);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton,'打开云盘')).onPressed,isNotNull);
     if(defaultTargetPlatform==TargetPlatform.android){
+      for(final label in ['上传新文件','恢复']){
+        expect(tester.widget<TextButton>(find.widgetWithText(TextButton,label)).onPressed,isNotNull);
+      }
       expect(find.text('云盘已安装'),findsOneWidget);
       expect(find.text('未安装云盘应用'),findsOneWidget);
     }else{
@@ -264,7 +403,7 @@ void main() {
     await tester.pumpWidget(LedgerApp(store,feedback:cues.add));
     await tester.pumpAndSettle();
     Future<void> openEntry() async {
-      await tester.tap(find.text('记一笔'));
+      await tester.tap(find.text('记账'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));
       await tester.pumpAndSettle();
@@ -284,13 +423,20 @@ void main() {
     expect((await store.snapshot()).entries,isEmpty);
     store.fail=false;
     await openEntry();
+    expect(find.text('¥1'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('amount-key-clear')));await tester.pump();
     await tester.tap(find.byKey(const ValueKey('amount-key-2')));await tester.pump();
     await tester.tap(done);await tester.pump();
     for(var i=0;i<20&&find.byType(Celebration).evaluate().isEmpty;i++){
       await tester.pump(const Duration(milliseconds:100));
     }
     expect(find.byType(Celebration),findsOneWidget);
-    expect(find.byType(Editor),findsNothing);
+    expect(find.ancestor(of:find.byType(Celebration),matching:find.byKey(const ValueKey('entry-tab-content'))),findsOneWidget);
+    expect(find.byKey(const ValueKey('amount-keypad')),findsNothing);
+    await tester.tap(find.text('明细'));await tester.pump();
+    expect(find.byType(Celebration,skipOffstage:false),findsNothing);
+    await tester.tap(find.text('记账'));await tester.pump();
+    expect(find.byType(Celebration),findsNothing);
     await tester.pumpAndSettle();
     expect(cues.where((c)=>c==EntryCue.complete).length,1);
     expect(find.byType(Celebration),findsNothing);
@@ -318,12 +464,15 @@ void main() {
     final app=tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.theme!.colorScheme.surface,Colors.white);
     expect(app.darkTheme!.colorScheme.surface,Colors.black);
-    expect(app.title,'小书记账');
+    expect(app.title,'小书账本');
     expect(app.theme!.colorScheme.primary,const Color(0xFF2866A4));
     expect(app.darkTheme!.colorScheme.primary,const Color(0xFF9CD6FF));
     expect(find.byType(GlassBackdrop),findsOneWidget);
     expect(find.ancestor(of:find.byType(NavigationBar),matching:find.byType(GlassPanel)),findsOneWidget);
-    expect(find.byKey(const ValueKey('records-summary')),findsOneWidget);
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,0);
+    expect(find.byType(FloatingActionButton),findsNothing);
+    expect(find.byType(Editor),findsOneWidget);
+    expect(find.byKey(const ValueKey('records-summary')),findsNothing);
     expect(find.text('按月'),findsNothing);
     await tester.tap(find.text('概览'));await tester.pumpAndSettle();
     expect(find.text('月账单'), findsOneWidget);
@@ -337,7 +486,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('annual-balance')),findsOneWidget);
     await tester.scrollUntilVisible(find.text('分类统计'),200,scrollable:find.byType(Scrollable).first);
-    await tester.tap(find.text('记一笔'));
+    await tester.tap(find.text('记账'));
     await tester.pumpAndSettle();
     expect(find.text('今天'), findsOneWidget);
     expect(find.byKey(const ValueKey('amount-keypad')), findsNothing);
@@ -442,12 +591,23 @@ void main() {
     expect(find.byType(AppBar),findsNothing);
     expect(find.text('收入'),findsNothing);
     expect(find.text('结余'),findsNothing);
-    await tester.tap(find.text('管理').last);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('asset-input')),'2000.50');
-    await tester.enterText(find.byKey(const ValueKey('liability-input')),'350.25');
-    await tester.tap(find.text('保存资产'));
-    await tester.pumpAndSettle();
+    Future<void> enter(String project,String field,String amount)async{
+      await tester.tap(find.byKey(const ValueKey('open-asset-entry')));await tester.pumpAndSettle();
+      expect(find.text('选择资产项目'),findsOneWidget);
+      expect(find.text('其他投资'),findsNothing);
+      expect(find.text('自定义 / 其他'),findsNothing);
+      await tester.tap(find.byKey(ValueKey('asset-project-$project')));await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('holding-quantity-BTC')),findsNothing);
+      await tester.enterText(find.byKey(ValueKey(field)),amount);
+      await tester.tap(find.text('保存资产'));await tester.pumpAndSettle();
+      expect(find.byType(Celebration,skipOffstage:false),findsNothing);
+    }
+    await enter('其他资产','asset-input','1800.50');
+    await enter('流动资金','asset-input','200');
+    await enter('其他负债','liability-input','350.25');
+    final count=find.byKey(const ValueKey('asset-项目数量'));
+    expect(tester.getCenter(count).dx,lessThan(tester.getCenter(find.byKey(const ValueKey('asset-净资产'))).dx));
+    expect(tester.widget<Text>(count).data,'3');
     expect(tester.widget<Text>(find.byKey(const ValueKey('asset-净资产'))).data,'¥1650.25');
     expect(tester.widget<Text>(find.byKey(const ValueKey('asset-资产'))).data,'¥2000.50');
     expect(tester.widget<Text>(find.byKey(const ValueKey('asset-负债'))).data,'¥350.25');
@@ -531,7 +691,6 @@ void main() {
     await store.open();
     await tester.pumpWidget(LedgerApp(store));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('记一笔'));await tester.pumpAndSettle();
     await tester.tap(find.text('自定义'));await tester.pumpAndSettle();
     await tester.enterText(find.descendant(of:find.byType(AlertDialog),matching:find.byType(TextField)),'新分类');
     await tester.tap(find.text('保存').last);await tester.pumpAndSettle();
@@ -539,7 +698,7 @@ void main() {
     final data=await store.snapshot();
     expect(data.categories['expense'],contains('新分类'));
     expect(data.icon('expense','新分类'),'category');
-    await tester.tap(find.text('设置'));await tester.pumpAndSettle();
+    await tester.tap(find.text('分类设置'));await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('category-grid')),findsOneWidget);
     final cats=(await store.snapshot()).categories['expense']!;
     final first=cats.first,second=cats[1];
@@ -569,8 +728,10 @@ void main() {
 class _SoundTestStore extends LedgerDatabase {
   _SoundTestStore():super(seedTransactions:false);
   bool fail=false;
+  Completer<void>? gate;
   @override Future<void> save(LedgerEntry e) async{
     if(fail)throw StateError('模拟写入失败');
+    if(gate case final pending?)await pending.future;
     await super.save(e);
   }
 }

@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import '../application/entry_feedback.dart';
+import 'entry_audio_context.dart' if (dart.library.js_interop) 'entry_audio_context_web.dart';
 
 /// An injectable playback handle keeps native audio failures out of the ledger.
 class EntrySound {
@@ -17,22 +18,28 @@ class EntryAudio {
   final _last=<EntryCue,DateTime>{};
   final _generation=<EntryCue,int>{};
   final EntrySoundLoader? loader;
-  final Future<void> Function()? fallback;
   final Duration openLoadTimeout;
-  EntryAudio({this.loader,this.fallback,this.openLoadTimeout=const Duration(milliseconds:900)});
-  final AudioContext _context=AudioContext(
+  final _browser=BrowserAudio();
+  bool _warmed=false;
+  EntryAudio({this.loader,this.openLoadTimeout=const Duration(milliseconds:900)});
+
+  @visibleForTesting
+  static final mediaContext=AudioContext(
     android:AudioContextAndroid(
       contentType:AndroidContentType.sonification,
-      usageType:AndroidUsageType.assistanceSonification,
+      usageType:AndroidUsageType.media,
       audioFocus:AndroidAudioFocus.none),
-    iOS:AudioContextIOS(category:AVAudioSessionCategory.ambient),
+    iOS:AudioContextIOS(category:AVAudioSessionCategory.playback,
+      options:{AVAudioSessionOptions.mixWithOthers}),
   );
 
   Future<EntrySound?> _load(EntryCue cue)async{
     try{
       if(loader!=null)return await loader!(cue);
+      final browserPlay=_browser.load(cue);
+      if(browserPlay!=null)return EntrySound(browserPlay.$1,browserPlay.$2);
       final pool=await AudioPool.create(source:AssetSource('sounds/${cue.name}.wav'),
-        audioContext:_context,minPlayers:1,maxPlayers:2);
+        audioContext:mediaContext,minPlayers:1,maxPlayers:2);
       return EntrySound(()async{await pool.start(volume:1.0);},pool.dispose);
     }catch(_){return null;}
   }
@@ -41,12 +48,16 @@ class EntryAudio {
 
   /// Prioritize the open sound; other preloads must not compete with it.
   void prepare(){
-    unawaited(_prepare());
+    unawaited(_get(EntryCue.open));
   }
-  Future<void> _prepare()async{
-    try{await _get(EntryCue.open).timeout(openLoadTimeout);}catch(_){}
+  Future<void> _warmAfterOpen()async{
+    if(_warmed)return;
+    _warmed=true;
     for(final cue in EntryCue.values){
-      if(cue!=EntryCue.open)_get(cue);
+      if(cue==EntryCue.open)continue;
+      final pending=_get(cue);
+      try{if(await pending.timeout(openLoadTimeout)==null)_invalidate(cue,pending);}
+      on TimeoutException{_invalidate(cue,pending);}
     }
   }
 
@@ -60,14 +71,12 @@ class EntryAudio {
     }
   }
 
-  Future<void> _fallback()async{
-    try{
-      if(fallback!=null){await fallback!();}
-      else{await SystemSound.play(SystemSoundType.click);}
-    }catch(_){}
+  void unlock(){
+    try{if(loader==null)_browser.unlock();}catch(_){/* audio is optional */}
   }
 
   Future<void> play(EntryCue cue)async{
+    unlock();
     final now=DateTime.now(),last=_last[cue];
     // Never throttle a newly opened editor; throttle only repeat keypad/etc.
     if(cue!=EntryCue.open&&last!=null&&now.difference(last).inMilliseconds<30)return;
@@ -79,24 +88,21 @@ class EntryAudio {
     for(var attempt=0;attempt<(opening?2:1);attempt++){
       final pending=_get(cue);
       try{
-        // Opening an editor must not be silently discarded after 450 ms.
-        // Bound initialization instead; recover or use the device's own click.
-        final sound=await pending.timeout(opening?openLoadTimeout:const Duration(milliseconds:450));
+        // Retry a stalled preload through the same media path.
+        final sound=await pending.timeout(openLoadTimeout,onTimeout:()=>null);
         if(!current())return;
-        if(!opening&&DateTime.now().difference(now)>=const Duration(milliseconds:450))return;
         if(sound==null){_invalidate(cue,pending);continue;}
-        if(opening){await sound.play().timeout(openLoadTimeout);}
-        else{await sound.play();}
+        await sound.play().timeout(openLoadTimeout);
+        if(opening)unawaited(_warmAfterOpen());
         return;
       }on TimeoutException{
         _invalidate(cue,pending);
-        if(opening&&current())await _fallback();
+        // An already-started cue may still finish. Avoid a duplicate cue.
         return;
       }catch(_){
         _invalidate(cue,pending);
         if(!current())return;
       }
     }
-    if(opening&&current())await _fallback();
   }
 }

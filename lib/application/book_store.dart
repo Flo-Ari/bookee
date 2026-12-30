@@ -6,6 +6,7 @@ import '../domain/category_rules.dart';
 import '../domain/book_templates.dart';
 import '../domain/tag_pool.dart';
 import '../domain/currency.dart';
+import '../domain/market_holdings.dart';
 
 /// Routes all existing domain operations to the selected ledger. The default
 /// stays in its original SQLite tables; one atomic root snapshot saves extras.
@@ -74,6 +75,7 @@ class BookStore implements LedgerStore {
       if(b.id==active)LedgerBook(b.id,b.name,f(b.data))else b]));
   }
   Future<void> replace(LedgerSnapshot s)=>_change((_)=>s);
+  Future<void> saveHoldings(List<MarketHolding> holdings)=>_change((s)=>copySnapshot(s,holdings:holdings));
   Future<void> restoreLibrary(LedgerSnapshot s)=>_serial(()async{
     final old=await root.snapshot();
     var incoming=s;
@@ -85,6 +87,11 @@ class BookStore implements LedgerStore {
       final entries=s.entries.map((e)=>LedgerEntry(id:e.id,type:e.type,category:e.category,note:e.note,date:e.date,cents:e.cents,tags:tags[e.id]??e.tags)).toList();
       incoming=copySnapshot(s,categories:cats,entries:entries,books:old.books??[],rules:old.rules??[],bookName:old.bookName??'默认账本');
     }
+    final oldHoldings={for(final book in old.books??<LedgerBook>[])book.id:book.data.holdings};
+    incoming=copySnapshot(incoming,holdings:incoming.holdings??old.holdings,books:[
+      for(final book in incoming.books??<LedgerBook>[])
+        LedgerBook(book.id,book.name,copySnapshot(book.data,holdings:book.data.holdings??oldHoldings[book.id])),
+    ]);
     await root.replace(incoming);await _select('default');
     try{await root.setPreference(TagPool.preferenceKey,_poolFrom(incoming).encode());}catch(_){/* recommendation cache is not authoritative */}
   });

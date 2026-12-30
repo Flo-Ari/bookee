@@ -50,8 +50,8 @@ jobs:
           test -x "$AAPT"
           "$AAPT" dump badging build/app/outputs/flutter-apk/app-debug.apk > "$RUNNER_TEMP/apk-badging.txt"
           grep -F "package: name='cn.personal.ledger.pocket_ledger'" "$RUNNER_TEMP/apk-badging.txt"
-          grep -F "application-label:'小书记账'" "$RUNNER_TEMP/apk-badging.txt"
-          grep -F "launchable-activity:" "$RUNNER_TEMP/apk-badging.txt" | grep -F "label='小书记账'"
+          grep -F "application-label:'小书账本'" "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "launchable-activity:" "$RUNNER_TEMP/apk-badging.txt" | grep -F "label='小书账本'"
           "$AAPT" dump resources build/app/outputs/flutter-apk/app-debug.apk > "$RUNNER_TEMP/apk-resources.txt"
           grep -F "bookee_icon_foreground_glass21" "$RUNNER_TEMP/apk-resources.txt"
           grep -F "bookee_icon_background_glass21" "$RUNNER_TEMP/apk-resources.txt"
@@ -62,7 +62,8 @@ jobs:
           name: android-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
   build-ios:
-    runs-on: macos-15
+    # Use the Intel runner pool; Xcode still targets arm64 iPhoneOS below.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -190,7 +191,10 @@ jobs:
           python3 tools/verify_launcher_icon.py release/bookee.apk
           AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
           "$AAPT" dump badging release/bookee.apk > "$RUNNER_TEMP/release-badging.txt"
-          grep -F "application-label:'小书记账'" "$RUNNER_TEMP/release-badging.txt"
+          version_code=$(sed -nE 's/^version: [0-9]+\.[0-9]+\.[0-9]+\+([0-9]+)$/\1/p' pubspec.yaml)
+          grep -F "package: name='cn.personal.ledger.pocket_ledger' versionCode='$version_code' versionName='${TAG#v}'" "$RUNNER_TEMP/release-badging.txt"
+          grep -F "application-label:'小书账本'" "$RUNNER_TEMP/release-badging.txt"
+          grep -F "launchable-activity:" "$RUNNER_TEMP/release-badging.txt" | grep -F "label='小书账本'"
           "$AAPT" dump resources release/bookee.apk > "$RUNNER_TEMP/release-resources.txt"
           grep -F "mipmap/ic_launcher_glass21_round" "$RUNNER_TEMP/release-resources.txt"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
@@ -228,7 +232,16 @@ jobs:
         run: |
           set -euo pipefail
           # No real workbook or credentials are included in any release assets.
-          gh release create "$TAG" release/bookee.apk release/android-update.json release/bookee.ipa release/ios-update.json release/sidestore.json release/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "bookee $TAG" --notes "Android 已签名 APK；iOS 为待 SideStore 本机免费签名的 IPA。保留原应用覆盖更新，建议先备份。"
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v heading="## $TAG" '
+            $0 == heading { found=1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > "$notes"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "Android 已签名 APK；iOS 为待 SideStore 本机免费签名的 IPA。保留原应用覆盖更新，建议先备份。" > "$notes"
+          fi
+          gh release create "$TAG" release/bookee.apk release/android-update.json release/bookee.ipa release/ios-update.json release/sidestore.json release/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "bookee $TAG" --notes-file "$notes"
       - name: Remove temporary signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/ledger.jks" android/key.properties

@@ -29,7 +29,7 @@ def prepare():
     project.write_text(text)
     plist = ios / "Runner/Info.plist"
     data = plistlib.loads(plist.read_bytes())
-    data.update(CFBundleDisplayName="小书记账", CFBundleName="bookee")
+    data.update(CFBundleDisplayName="小书账本", CFBundleName="小书账本")
     plist.write_bytes(plistlib.dumps(data, sort_keys=False))
     podfile = ios / "Podfile"
     if podfile.exists():
@@ -39,13 +39,19 @@ def prepare():
     # Existing source icon is a simple original ledger pictogram, shared with source metadata.
     icons = ios / "Runner/Assets.xcassets/AppIcon.appiconset"
     catalog = json.loads((icons / "Contents.json").read_text())
+    sips = shutil.which("sips")
+    if sips is None:
+        from brand_icon import render
     for item in catalog["images"]:
         name = item.get("filename")
         if not name:
             continue
         size = int(float(item["size"].split("x")[0]) * float(item.get("scale", "1x").rstrip("x")))
-        subprocess.run(["sips", "-z", str(size), str(size),
-                        str(ROOT / "branding/bookee-icon.png"), "--out", str(icons / name)], check=True, stdout=subprocess.DEVNULL)
+        if sips:
+            subprocess.run([sips, "-z", str(size), str(size),
+                            str(ROOT / "branding/bookee-icon.png"), "--out", str(icons / name)], check=True, stdout=subprocess.DEVNULL)
+        else:
+            render(icons / name, size)
     print("Prepared iOS runner:", BUNDLE)
 
 if __name__ == "__main__":
