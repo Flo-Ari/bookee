@@ -6,6 +6,7 @@ Android-first Flutter / SQLite offline ledger, Apache-2.0. Single public reposit
 - 先选分类与日期，再通过应用内数字键盘录入金额（加减、退格、清空）和备注。
 - 分类四列方格；自定义、编辑图标/名称，删除前迁移有关明细、历史汇总与预算。
 - 浅色、深色、跟随系统；SQLite 本地保存设置。
+- 设置 → 反馈支持本地草稿。配置反馈服务后，用户可在应用内直接将原文公开提交到 [小书账本应用反馈 #7](https://github.com/Flo-Ari/bookee/issues/7)。
 - XLSX 文件迁移（格式 v3，兼容 v1/v2）；金额保存为整数分。
 - 手动云备份：Cloudflare 私有 Worker 或 Android 文件提供程序（Google Drive、OneDrive，取决于已安装和登录的云盘应用）。
 - 更新独立于云备份：公开 APK Release（含预发布）、SHA-256、Android 签名和版本检查；在应用内检查、下载和校验后进入 Android 安装确认。手机不需要内置 GitHub Token 或 Worker。
@@ -29,7 +30,9 @@ GitHub Actions 构建 browser-preview 和 android-debug-apk；调试构建仅保
 ## 发布
 Git 使用 SHA-1 对象 ID；新 APK 仅提供 SHA256SUMS 和 android-update.json（不另附 SHA1SUMS）。CI 使用同仓库内置 GITHUB_TOKEN 发布，无需额外发布令牌。永久 Android 签名以 GitHub Secrets 保存，不进入源码、APK 或账本。缺少签名时，CI 仅提供 Actions 构建工件，不创建 Release；可升级的 APK 与 android-update.json 只在永久签名构建通过后发布。
 
-Cloudflare 仅用于私有备份。配置 R2 私有 bucket、独立 BACKUP_TOKENS 后部署 cloud/，应用中填写 HTTPS URL 与独立令牌。在「备份」中可选择更新近期快照或新建，更新现有快照需要新版 Worker。Google Drive 和 OneDrive 由云盘应用接收新文件并管理已有文件的替换。备份由用户手动触发。
+Cloudflare 私有备份在 `cloud/` 中配置 R2 私有 bucket 和独立 `BACKUP_TOKENS`，部署后在应用中填写 HTTPS URL 与独立令牌。在「备份」中可选择更新近期快照或新建，更新现有快照需要新版 Worker。Google Drive 和 OneDrive 由云盘应用接收新文件并管理已有文件的替换。备份由用户手动触发。
+
+Bookee 反馈服务部署在独立的 Workers Free Worker 中。原生构建通过 `BOOKEE_FEEDBACK_ORIGIN` 启用发送，参见 [反馈服务配置](docs/feedback.md)。
 
 - 其他页的资产与负债总额手动维护、净资产自动计算；本机存储并随 XLSX v5/手动云备份迁移；导入旧版账本时保留已有资产。
 

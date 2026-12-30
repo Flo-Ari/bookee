@@ -5,10 +5,13 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import '../application/ledger_service.dart';
 import '../application/book_store.dart';
 import '../application/entry_feedback.dart';
+import '../application/settings_feedback.dart';
 import '../infrastructure/entry_audio.dart';
+import '../infrastructure/feedback_transport.dart';
 import '../infrastructure/reminders.dart';
 import '../domain/category_rules.dart';
 import '../domain/book_templates.dart';
@@ -30,6 +33,7 @@ import 'package:bookee/infrastructure/cloud.dart';
 import 'package:bookee/domain/cloud_selection.dart';
 import 'package:bookee/infrastructure/drive_backup.dart';
 import 'package:bookee/infrastructure/updater.dart';
+import 'feedback_page.dart';
 
 part 'ledger_views.dart';
 part 'category_widgets.dart';
@@ -49,8 +53,27 @@ enum _CloudBackupChoice { updateLatest, chooseExisting, create }
 Future<void> startApp() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db=LedgerDatabase();
-  try { await db.open(); final audio=EntryAudio(); audio.prepare(); runApp(LedgerApp(db,feedback:audio.play,unlockAudio:audio.unlock)); }
+  try {
+    await db.open();
+    final audio=EntryAudio(); audio.prepare();
+    runApp(LedgerApp(db,feedback:audio.play,unlockAudio:audio.unlock,
+      feedbackTransport:_nativeFeedback()));
+  }
   catch(e) { runApp(MaterialApp(title:appName,theme:bookeeTheme(Brightness.light),darkTheme:bookeeTheme(Brightness.dark),home:Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Text('数据库打开失败：$e')))))); }
+}
+
+FeedbackTransport? _nativeFeedback() {
+  if(kIsWeb||!(defaultTargetPlatform==TargetPlatform.android||defaultTargetPlatform==TargetPlatform.iOS))return null;
+  const origin=String.fromEnvironment('BOOKEE_FEEDBACK_ORIGIN');
+  final uri=Uri.tryParse(origin);
+  if(uri==null||origin.isEmpty)return null;
+  final client=http.Client();
+  try{
+    return HttpFeedbackTransport(origin:uri,client:client);
+  }on ArgumentError{
+    client.close();
+    return null;
+  }
 }
 
 class LedgerApp extends StatefulWidget {
@@ -60,7 +83,8 @@ class LedgerApp extends StatefulWidget {
   final ThemeData Function(Brightness)? themeBuilder;
   final CloudArchive? previewArchive;
   final MarketRefresh? previewMarket;
-  const LedgerApp(this.db,{super.key,this.feedback=silentEntryFeedback,this.unlockAudio,this.themeBuilder,this.previewArchive,this.previewMarket});
+  final FeedbackTransport? feedbackTransport;
+  const LedgerApp(this.db,{super.key,this.feedback=silentEntryFeedback,this.unlockAudio,this.themeBuilder,this.previewArchive,this.previewMarket,this.feedbackTransport});
   @override State<LedgerApp> createState()=>_LedgerAppState();
 }
 class _LedgerAppState extends State<LedgerApp>{
@@ -73,6 +97,7 @@ class _LedgerAppState extends State<LedgerApp>{
     supportedLocales:const [Locale('zh','CN'),Locale('en','US')],localizationsDelegates:GlobalMaterialLocalizations.delegates,
     theme:theme(Brightness.light),darkTheme:theme(Brightness.dark),themeMode:mode,
     home:Home(books,feedback:widget.feedback,unlockAudio:widget.unlockAudio,previewArchive:widget.previewArchive,previewMarket:widget.previewMarket,
+      feedbackTransport:widget.feedbackTransport,
       mode:mode,onTheme:(v){setState(()=>mode=v);widget.db.setPreference('theme',v.name);}),
   );
 }
@@ -84,7 +109,8 @@ class Home extends StatefulWidget {
   final VoidCallback? unlockAudio;
   final CloudArchive? previewArchive;
   final MarketRefresh? previewMarket;
-  const Home(this.db,{super.key,required this.mode,required this.onTheme,this.feedback=silentEntryFeedback,this.unlockAudio,this.previewArchive,this.previewMarket});
+  final FeedbackTransport? feedbackTransport;
+  const Home(this.db,{super.key,required this.mode,required this.onTheme,this.feedback=silentEntryFeedback,this.unlockAudio,this.previewArchive,this.previewMarket,this.feedbackTransport});
   @override State<Home> createState()=>_HomeState();
 }
 
@@ -829,6 +855,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if(selected==null||selected==snapshot.baseCurrency||!mounted)return;
     await action(()async{await widget.db.setBaseCurrency(selected);await _load();});
   }
+  late final _settingsFeedback=SettingsFeedback(widget.db,widget.feedbackTransport);
+  bool _feedbackOpen=false;
+  Future<void> openFeedback() async {
+    if(_feedbackOpen)return;
+    _feedbackOpen=true;
+    try{
+      await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>FeedbackPage(_settingsFeedback)));
+    }finally{
+      _feedbackOpen=false;
+    }
+  }
   Widget settingsGroup(List<Widget> children)=>GlassPanel(padding:const EdgeInsets.fromLTRB(14,12,14,6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children));
   Widget settings()=>ListView(key:const ValueKey('settings-list'),padding:const EdgeInsets.fromLTRB(18,10,18,30),children:[
     settingsGroup([const Text('外观',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
@@ -851,6 +888,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     settingsGroup([const Text('文件迁移',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     item(Icons.file_upload_outlined,'导出数据',exportWorkbook),
     item(Icons.file_download_outlined,'导入数据',importWorkbook),]),
+    const SizedBox(height:12),
+    settingsGroup([item(Icons.feedback_outlined,'反馈',openFeedback)]),
     if(widget.previewArchive!=null)...[
       const SizedBox(height:12),settingsGroup([
         const Text('云备份 · 模拟数据',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),

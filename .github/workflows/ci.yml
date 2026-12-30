@@ -25,6 +25,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - run: python3 -m pip install Pillow==11.3.0
       - run: python3 tools/prepare_platforms.py
       - run: flutter pub get
@@ -32,8 +35,16 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libsqlite3-0 libsqlite3-dev
       - run: flutter test
       - name: Browser interaction smoke test
-        run: flutter test --platform chrome --reporter expanded test/ledger_widget_test.dart
+        run: |
+          flutter test --platform chrome --reporter expanded test/ledger_widget_test.dart
+          flutter test --platform chrome --reporter expanded test/settings_feedback_test.dart
       - run: node --test cloud/worker.test.js
+      - name: Verify the feedback Worker locally
+        run: |
+          npm ci --prefix cloud/feedback
+          npm test --prefix cloud/feedback
+          npm run check --prefix cloud/feedback
+          flutter test --dart-define=BOOKEE_TEST_WORKER=true test/settings_feedback_worker_test.dart
       - run: python3 -m unittest discover -s tools -p 'test_*.py'
       - run: |
           flutter build web --release --base-href /
@@ -74,7 +85,11 @@ jobs:
       - run: python3 tools/prepare_ios.py
       - run: flutter pub get
       - name: Build unsigned iPhone application
-        run: flutter build ios --release --no-codesign
+        env:
+          BOOKEE_FEEDBACK_ORIGIN: ${{ vars.BOOKEE_FEEDBACK_ORIGIN }}
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define="BOOKEE_FEEDBACK_ORIGIN=$BOOKEE_FEEDBACK_ORIGIN"
       - name: Validate and package device IPA for SideStore
         run: |
           set -euo pipefail
@@ -182,10 +197,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.publication.outputs.tag }}
           SIGNER_SHA256: ${{ secrets.ANDROID_SIGNER_SHA256 }}
+          BOOKEE_FEEDBACK_ORIGIN: ${{ vars.BOOKEE_FEEDBACK_ORIGIN }}
         run: |
           set -euo pipefail
           flutter pub get
-          flutter build apk --release
+          flutter build apk --release \
+            --dart-define="BOOKEE_FEEDBACK_ORIGIN=$BOOKEE_FEEDBACK_ORIGIN"
           mkdir -p release
           cp build/app/outputs/flutter-apk/app-release.apk release/bookee.apk
           python3 tools/verify_launcher_icon.py release/bookee.apk
