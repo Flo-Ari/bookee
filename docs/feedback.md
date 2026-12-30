@@ -1,0 +1,37 @@
+# Bookee 应用反馈
+
+Android 和 iOS 的「设置 → 反馈」在本机保存草稿。点击「发送」才联网，公开评论的作者是 Bookee 专用 GitHub App。Worker 只把输入原文提交到 [小书账本应用反馈 #7](https://github.com/Flo-Ari/bookee/issues/7)。反馈者无需账号或浏览器。浏览器 QA 预览使用模拟账本并保留本地编辑器。
+
+## 请求与重试
+
+`POST /v1/apps/bookee/feedback` 接收 `Content-Type: application/json`、32 位小写随机十六进制 `Idempotency-Key` 和 `{"body":"…"}`。JSON 只允许 `body` 字段，正文必须有内容，最多 16 KiB UTF-8。整个请求的大小上限为 100,000 字节，覆盖 JSON 转义的开销。Worker 仅接受配置的 HTTPS 服务地址和固定路径，忽略 HTTP `Origin` 作为身份信息。客户端提交同一操作时使用相同原文和编号。
+
+- `201` 或 `200` 搭配相同 `submissionId` 和 `status: "sent"` 确认发送，应用清空草稿。
+- `422` 搭配相同 `submissionId` 和 `status: "rejected"` 表示 GitHub 明确拒绝，保留可编辑草稿。`413` 表示内容过长，`409` 表示操作编号对应不同正文。
+- `202`、`429`、`503`、超时或无法验证的回执都保留原文和编号。用户可以主动重试。`429` 的 `Retry-After` 使用秒数。
+
+Bookee 使用现有 SQLite Durable Object 保存操作状态和正文摘要。Worker 等持久化成功后才发出评论请求。GitHub 拒绝无效安装令牌、明确限流，或令牌获取阶段失败时，同一操作可重试。若评论请求发出后的结果不明，原编号持续返回 `202`。此时重复提交不会再次尝试写入。维护者可按反馈编号检查状态，并对照 Issue 核验。原文不附加编号，成功或待确认的记录需要保留以保证去重。
+
+## 防滥用
+
+- Cloudflare 边缘按其提供的网络地址限流，每个边缘位置每个键约每 60 秒 12 个请求。公共入口不使用客户端身份、设备 ID 或内置密钥。Worker 不将网络地址写入持久状态或日志。[Cloudflare Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+- Bookee Durable Object 每个 UTC 自然日最多允许 20 次发送尝试，UTC 00:00 重置。获得安装令牌前就占用额度，因此失败的尝试也计入。已保存的回执不占用新额度。不同编号提交完全相同的正文，在最近一次已获准尝试后的 10 分钟内限流。同一编号继续遵守操作状态与日额度。分布式流量仍受全局额度约束。
+- 不写入原文、网络地址或凭据日志。限流器或持久状态不可用时返回 `503`。每日额度到达时，Worker 在发出任何上游写入前返回 `429`。
+
+## 本地验证
+
+在 `cloud/feedback` 用 Node.js 22.19 或更新版本运行 `npm ci`、`npm test` 和 `npm run check`。Worker 测试运行于本地 Workerd，所有 GitHub 请求由测试模拟。`npm run check` 只执行 Wrangler dry run。
+
+依赖安装后，从仓库根目录运行以下命令。测试启动本地 Worker，使用无账号的全新反馈编辑器验证后端失败后恢复草稿、回执丢失后重试、原文逐字一致和单次写入。
+
+```sh
+flutter test --dart-define=BOOKEE_TEST_WORKER=true test/settings_feedback_worker_test.dart
+```
+
+## 未来启用所需配置
+
+候选代码当前仅在本地验证。后续获准启用时，沿用 Workers Free 上的 `bookee-issue-feedback` 和专用 GitHub App。安装范围仅选择 `Flo-Ari/bookee`，仓库权限为 **Issues: Read and write** 和 GitHub 自动授予的 Metadata 读取权限。Worker 使用短时安装令牌并再次限定为 Bookee 仓库的 Issues 写入。该流程无需 OAuth、回调或 GitHub App client secret。[安装 GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app) · [安装令牌](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
+
+Worker 的普通变量为 `FEEDBACK_ORIGIN`（无路径和尾部斜杠）、`GITHUB_APP_CLIENT_ID` 和 `GITHUB_INSTALLATION_ID`。唯一所需的 Worker secret 为 `GITHUB_APP_PRIVATE_KEY`（PKCS#8 PEM）；密钥只通过受保护的环境录入。沿用 `FeedbackLedger` SQLite Durable Object 和限流命名空间 `1498959471`。保留 Durable Object 中的操作记录。[Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+
+在单独获准的部署后，`GET /healthz` 应返回 `200` 和 `feedbackConfigured: true`。此检查确认配置项存在，核对安装范围和权限时使用 GitHub 的只读管理信息。原生构建以 `BOOKEE_FEEDBACK_ORIGIN` 为反馈地址，未配置时仅提供本地草稿。

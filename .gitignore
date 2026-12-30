@@ -6,6 +6,7 @@ android/
 *.iml
 cloud/node_modules/
 cloud/.wrangler/
+/.wrangler/
 cloud/.dev.vars
 # Financial records and private signing material are never source code.
 *.xlsx
