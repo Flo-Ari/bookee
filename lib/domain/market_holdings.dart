@@ -1,5 +1,50 @@
+import 'dart:convert';
+
 import 'asset_totals.dart';
 import 'currency.dart';
+
+enum CryptoQuotes { coinMetrics, coinbase }
+
+class MdpSettings {
+  static const preferenceKey = 'mdp_settings_v1';
+  static const defaults = MdpSettings();
+
+  final CryptoQuotes cryptoProvider;
+  const MdpSettings({this.cryptoProvider = CryptoQuotes.coinMetrics});
+
+  Map<String, dynamic> toMap() => {'cryptoProvider': cryptoProvider.name};
+  String encode() => jsonEncode(toMap());
+
+  factory MdpSettings.fromMap(Map<String, dynamic> map) {
+    final provider = map['cryptoProvider'];
+    if (map.length != 1 || provider is! String) {
+      throw const FormatException('MDP 配置无效');
+    }
+    try {
+      return MdpSettings(cryptoProvider: CryptoQuotes.values.byName(provider));
+    } on ArgumentError {
+      throw const FormatException('MDP 配置无效');
+    }
+  }
+
+  static MdpSettings? decode(String? raw) {
+    if (raw == null) return null;
+    try {
+      final map = jsonDecode(raw);
+      if (map is Map<String, dynamic>) return MdpSettings.fromMap(map);
+    } on FormatException {
+      throw const FormatException('MDP 配置无效');
+    }
+    throw const FormatException('MDP 配置无效');
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is MdpSettings && other.cryptoProvider == cryptoProvider;
+
+  @override
+  int get hashCode => cryptoProvider.hashCode;
+}
 
 enum MarketSymbol {
   btc('BTC', 'Bitcoin'),

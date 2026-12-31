@@ -3,14 +3,53 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import '../domain/ledger_store.dart';
 import '../domain/market_holdings.dart';
 import 'exchange_rates.dart';
+
+export '../domain/market_holdings.dart' show CryptoQuotes, MdpSettings;
 
 typedef MarketRefresh = Future<MarketMark> Function(
     MarketSymbol symbol, String base);
 typedef MarketFx = Future<ExchangeQuote> Function(String from, String to);
 
-enum CryptoQuotes { coinMetrics, coinbase }
+abstract interface class MdpSecretStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
+class SecureMdpSecretStore implements MdpSecretStore {
+  const SecureMdpSecretStore();
+  static const _storage = FlutterSecureStorage();
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+}
+
+class MemoryMdpSecretStore implements MdpSecretStore {
+  final _values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => _values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    _values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _values.remove(key);
+  }
+}
 
 class _QuoteHttpError implements Exception {
   const _QuoteHttpError(this.status);
@@ -18,41 +57,103 @@ class _QuoteHttpError implements Exception {
 }
 
 class MarketPrices {
-  static const _storage = FlutterSecureStorage();
+  static const _defaultSecrets = SecureMdpSecretStore();
   static const _key = 'personal_eodhd_key';
   static const _crypto = 'market_crypto_provider';
 
-  static Future<CryptoQuotes> cryptoProvider() async =>
-      await _storage.read(key: _crypto)==CryptoQuotes.coinbase.name
-          ? CryptoQuotes.coinbase : CryptoQuotes.coinMetrics;
-  static Future<void> setCryptoProvider(CryptoQuotes provider) => _storage.write(key:_crypto,value:provider.name);
-  static Future<bool> hasEodhdKey() async => (await _storage.read(key:_key))?.isNotEmpty??false;
+  static Future<MdpSettings> loadPersonalSettings(LedgerStore store,
+      {MdpSecretStore? secrets}) async {
+    final stored = MdpSettings.decode(await store.preference(MdpSettings.preferenceKey));
+    if (stored != null) return stored;
 
-  static Future<void> setEodhdKey(String token) async {
-    if (token.trim().isEmpty) {
-      await _storage.delete(key: _key);
+    final String? legacy;
+    try {
+      legacy = await (secrets ?? _defaultSecrets).read(_crypto);
+    } catch (_) {
+      return MdpSettings.defaults;
+    }
+    for (final provider in CryptoQuotes.values) {
+      if (provider.name == legacy) {
+        final settings = MdpSettings(cryptoProvider: provider);
+        await store.setPreference(MdpSettings.preferenceKey, settings.encode());
+        return settings;
+      }
+    }
+    return MdpSettings.defaults;
+  }
+
+  static Future<void> savePersonalSettings(LedgerStore store, MdpSettings settings,
+      {MdpSecretStore? secrets}) async {
+    await store.setPreference(MdpSettings.preferenceKey, settings.encode());
+    try {
+      await setCryptoProvider(settings.cryptoProvider, secrets: secrets);
+    } catch (_) {
+      // The SQLite preference is authoritative.
+    }
+  }
+
+  static Future<CryptoQuotes> cryptoProvider({MdpSecretStore? secrets}) async =>
+      await (secrets ?? _defaultSecrets).read(_crypto)==CryptoQuotes.coinbase.name
+          ? CryptoQuotes.coinbase : CryptoQuotes.coinMetrics;
+  static Future<void> setCryptoProvider(CryptoQuotes provider,
+      {MdpSecretStore? secrets}) =>
+      (secrets ?? _defaultSecrets).write(_crypto, provider.name);
+
+  static Future<String?> _readKey(MdpSecretStore? secrets,
+      {Future<String?> Function()? readEodhdKey}) async {
+    try {
+      return await (readEodhdKey?.call() ?? (secrets ?? _defaultSecrets).read(_key));
+    } catch (_) {
+      throw StateError('无法读取 EODHD 密钥');
+    }
+  }
+
+  static Future<bool> hasEodhdKey({MdpSecretStore? secrets}) async =>
+      (await _readKey(secrets))?.isNotEmpty ?? false;
+
+  static Future<void> setEodhdKey(String token, {MdpSecretStore? secrets}) async {
+    final value = token.trim();
+    if (value.isEmpty) {
+      await clearEodhdKey(secrets: secrets);
       return;
     }
-    if (!RegExp(r'^[A-Za-z0-9._-]{8,128}$').hasMatch(token.trim()))
+    if (!RegExp(r'^[A-Za-z0-9._-]{8,128}$').hasMatch(value)) {
       throw const FormatException('API 密钥格式无效');
-    await _storage.write(key: _key, value: token.trim());
+    }
+    try {
+      await (secrets ?? _defaultSecrets).write(_key, value);
+    } catch (_) {
+      throw StateError('无法保存 EODHD 密钥');
+    }
+  }
+
+  static Future<void> clearEodhdKey({MdpSecretStore? secrets}) async {
+    try {
+      await (secrets ?? _defaultSecrets).delete(_key);
+    } catch (_) {
+      throw StateError('无法清除 EODHD 密钥');
+    }
   }
 
   static Future<MarketMark> refresh(MarketSymbol symbol, String base,
       {http.Client? client,
       Future<String?> Function()? readEodhdKey,
       CryptoQuotes? crypto,
+      LedgerStore? store,
+      MdpSecretStore? secrets,
       MarketFx fetchFx = ExchangeRates.fetch}) async {
     final c = client ?? http.Client();
     try {
       final MarketQuote quote;
       if (symbol.usesEodhd) {
-        final key = await (readEodhdKey?.call() ?? _storage.read(key: _key));
+        final key = await _readKey(secrets, readEodhdKey: readEodhdKey);
         if (key == null || key.isEmpty) {
           throw StateError('请在 MDP 配置个人 EODHD 密钥，或手动录入参考价');
         }
         quote = await _usQuote(c, symbol, key);
-      } else if ((crypto??await cryptoProvider())==CryptoQuotes.coinMetrics) {
+      } else if ((crypto ?? (store != null
+          ? (await loadPersonalSettings(store, secrets: secrets)).cryptoProvider
+          : await cryptoProvider(secrets: secrets))) == CryptoQuotes.coinMetrics) {
         final data = await _get(
             c,
             Uri.https('community-api.coinmetrics.io',
@@ -99,7 +200,8 @@ class MarketPrices {
     final history=await _get(client,Uri.https('eodhd.com','/api/eod/$ticker',{'api_token':key,'fmt':'json','from':start,'order':'d'})) as List;
     if(history.isEmpty)throw StateError('没有可用的收盘价，可手动录入参考价');
     final latest=history.first as Map<String,dynamic>;
-    final date=DateTime.parse('${latest['date']}T00:00:00Z');
+    final date=DateTime.tryParse('${latest['date']}T00:00:00Z');
+    if(date==null)throw const FormatException('报价时间无效');
     return MarketQuote(latest['close'].toString(),date,MarketSource.eodhdClose);
   }
 

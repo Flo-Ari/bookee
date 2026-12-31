@@ -5,28 +5,26 @@ class AssetSummaryCard extends StatelessWidget {
   final void Function(AssetProject?)? onEdit;
   final List<MarketHolding> holdings;
   final VoidCallback? onProviders,onRefresh;
-  final Map<MarketSymbol,String> refreshState;
-  final DateTime? lastRefresh;
   final bool refreshing;
   const AssetSummaryCard(this.totals,{super.key,required this.onEdit,this.holdings=const [],
-    this.onProviders,this.onRefresh,this.refreshState=const {},this.lastRefresh,this.refreshing=false});
+    this.onProviders,this.onRefresh,this.refreshing=false});
 
   @override Widget build(BuildContext context){
-    final theme=Theme.of(context),scheme=theme.colorScheme;
+    final scheme=Theme.of(context).colorScheme;
     final base=CurrencyScope.of(context);
     final balances=totals.balances;
     final values={for(final item in holdings)item.symbol:item.mark?.value(item.quantity,base)};
     final sum=values.values.whereType<int>().fold(totals.assetCents,(sum,value)=>sum+value);
     final complete=values.values.every((value)=>value!=null);
     String amount(int cents)=>"${currencyMark(context)}${displayTotal(context,cents)}";
-    Widget column(String label,String value,{Color? color})=>Expanded(child:Padding(
-      padding:const EdgeInsets.only(right:6),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Widget metric(String label,String value,{Color? color})=>Expanded(child:Column(
+      key:ValueKey("asset-metric-$label"),
+      crossAxisAlignment:CrossAxisAlignment.center,children:[
         Text(label,style:TextStyle(fontSize:12,color:scheme.onSurfaceVariant)),
         const SizedBox(height:6),
-        FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+        FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.center,
           child:Text(value,key:ValueKey("asset-$label"),style:TextStyle(fontSize:19,color:color??scheme.onSurface))),
-      ])));
+      ]));
     final buttonStyle=TextButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:8));
     return GlassPanel(
       child:Padding(padding:const EdgeInsets.all(16),child:Column(
@@ -43,13 +41,16 @@ class AssetSummaryCard extends StatelessWidget {
           ]),
           const SizedBox(height:14),
           Row(children:[
-            column("项目数量","${balances.length+holdings.length}"),
-            column("净资产",complete?amount(sum-totals.liabilityCents):"—",color:sum<totals.liabilityCents?scheme.error:scheme.primary),
-            column("资产",complete?amount(sum):"—"),
-            column("负债",amount(totals.liabilityCents)),
+            metric("项目数量","${balances.length+holdings.length}"),
+            const SizedBox(width:12),
+            metric("净资产",complete?amount(sum-totals.liabilityCents):"—",color:sum<totals.liabilityCents?scheme.error:scheme.primary),
           ]),
-          if(lastRefresh!=null||refreshing)Padding(padding:const EdgeInsets.only(top:8),child:
-            Text(refreshing?"正在更新报价…":"最近尝试 ${_marketTime(lastRefresh!)}",style:theme.textTheme.bodySmall)),
+          const SizedBox(height:12),
+          Row(children:[
+            metric("资产",complete?amount(sum):"—"),
+            const SizedBox(width:12),
+            metric("负债",amount(totals.liabilityCents)),
+          ]),
           for(final project in AssetProject.values)
             if(project.manual case final manual? when balances.containsKey(manual))
               ListTile(contentPadding:EdgeInsets.zero,dense:true,
@@ -58,11 +59,7 @@ class AssetSummaryCard extends StatelessWidget {
           for(final holding in holdings)
             ListTile(contentPadding:EdgeInsets.zero,dense:true,
               leading:Icon(AssetProject.forSymbol(holding.symbol).icon),title:Text(holding.symbol.title),
-              subtitle:Text([
-                "数量 ${holding.quantity}",
-                if(holding.mark!=null)_markLabel(holding.mark!),
-                if(refreshState[holding.symbol]!=null)refreshState[holding.symbol]!,
-              ].join("\n")),
+              subtitle:Text("数量 ${holding.quantity}"),
               trailing:Text(values[holding.symbol]==null?"估值不可用":amount(values[holding.symbol]!)),
               onTap:onEdit==null?null:()=>onEdit!(AssetProject.forSymbol(holding.symbol))),
         ])));
@@ -219,7 +216,7 @@ class _AssetEntryDialogState extends State<_AssetEntryDialog> {
       if(errors[symbol]!=null)Text(errors[symbol]!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       Wrap(children:[
         TextButton(onPressed:waiting.contains(symbol)?null:()=>update(symbol,()=>widget.refresh(symbol,widget.base)),
-          child:Text(waiting.contains(symbol)?'正在刷新…':'刷新 ${symbol.ticker} 报价')),
+          child:Text(waiting.contains(symbol)?'正在更新…':'更新 ${symbol.ticker} 报价')),
         TextButton(onPressed:waiting.contains(symbol)?null:()=>manualPrice(symbol),child:const Text('录入参考价')),
       ]),
     ]));
@@ -228,6 +225,7 @@ class _AssetEntryDialogState extends State<_AssetEntryDialog> {
   @override
   Widget build(BuildContext context){
     final item=project,symbol=project.symbol;
+    final canDelete=symbol!=null&&widget.holdings.any((holding)=>holding.symbol==symbol);
     return AlertDialog(
       title:const Text('记资产'),
       content:SingleChildScrollView(child:SizedBox(width:360,child:Form(key:form,child:Column(
@@ -241,10 +239,44 @@ class _AssetEntryDialogState extends State<_AssetEntryDialog> {
         ],
       )))),
       actions:[
-        if(symbol!=null&&widget.holdings.any((holding)=>holding.symbol==symbol))
-          TextButton(onPressed:waiting.isEmpty?()=>remove(symbol):null,child:const Text('删除持仓')),
-        TextButton(onPressed:()=>Navigator.pop(context),child:const Text('取消')),
-        FilledButton(onPressed:waiting.isEmpty?save:null,child:const Text('保存资产')),
+        SizedBox(
+          width:double.infinity,
+          child:Row(
+            mainAxisAlignment:canDelete?MainAxisAlignment.spaceBetween:MainAxisAlignment.end,
+            children:[
+              if(canDelete)
+                TextButton(
+                  key:const ValueKey('asset-delete-holding'),
+                  style:TextButton.styleFrom(
+                    foregroundColor:Theme.of(context).colorScheme.error,
+                    padding:const EdgeInsets.symmetric(horizontal:8),
+                    minimumSize:const Size(0,40),
+                  ),
+                  onPressed:waiting.isEmpty?()=>remove(symbol):null,
+                  child:const Text('删除持仓',maxLines:1),
+                ),
+              TextButton(
+                key:const ValueKey('asset-cancel'),
+                style:TextButton.styleFrom(
+                  padding:const EdgeInsets.symmetric(horizontal:10),
+                  minimumSize:const Size(0,40),
+                ),
+                onPressed:()=>Navigator.pop(context),
+                child:const Text('取消',maxLines:1),
+              ),
+              if(!canDelete)const SizedBox(width:8),
+              FilledButton(
+                key:const ValueKey('asset-save'),
+                style:FilledButton.styleFrom(
+                  padding:const EdgeInsets.symmetric(horizontal:16),
+                  minimumSize:const Size(0,40),
+                ),
+                onPressed:waiting.isEmpty?save:null,
+                child:const Text('保存',maxLines:1),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -257,9 +289,10 @@ class _ManualMarketPrice extends StatefulWidget {
 }
 
 class _MarketProvidersDialog extends StatefulWidget {
-  const _MarketProvidersDialog(this.initial,{required this.hasKey,required this.preview});
+  const _MarketProvidersDialog(this.initial,{required this.hasKey,required this.preview,required this.onClearKey});
   final CryptoQuotes initial;
   final bool hasKey,preview;
+  final Future<void> Function() onClearKey;
   @override
   State<_MarketProvidersDialog> createState()=>_MarketProvidersDialogState();
 }
@@ -267,9 +300,38 @@ class _MarketProvidersDialog extends StatefulWidget {
 class _MarketProvidersDialogState extends State<_MarketProvidersDialog> {
   late CryptoQuotes selected=widget.initial;
   final token=TextEditingController();
-  bool clear=false;
+  late bool _hasKey=widget.hasKey;
+  bool _clearing=false;
   @override
   void dispose(){token.dispose();super.dispose();}
+
+  Widget _providerBlock(BuildContext context,String id,String title,String body){
+    final theme=Theme.of(context);
+    final bodyStyle=theme.textTheme.bodyMedium??const TextStyle(fontSize:14);
+    final fontSize=bodyStyle.fontSize??14.0;
+    final indentWidth=MediaQuery.textScalerOf(context).scale(fontSize)*2;
+    return Column(
+      crossAxisAlignment:CrossAxisAlignment.start,
+      children:[
+        Text(title,key:ValueKey('mdp-title-$id'),style:theme.textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w700)),
+        const SizedBox(height:4),
+        Text.rich(
+          key:ValueKey('mdp-body-$id'),
+          TextSpan(
+            style:bodyStyle,
+            children:[
+              WidgetSpan(
+                alignment:PlaceholderAlignment.baseline,
+                baseline:TextBaseline.alphabetic,
+                child:SizedBox(key:ValueKey('mdp-indent-$id'),width:indentWidth),
+              ),
+              TextSpan(text:body),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   @override Widget build(BuildContext context)=>AlertDialog(
     title:const Text("MDP · 行情来源"),
@@ -281,23 +343,55 @@ class _MarketProvidersDialogState extends State<_MarketProvidersDialog> {
         ],selected:{selected},onSelectionChanged:(values)=>setState(()=>selected=values.single),
       ),
       const SizedBox(height:12),
-      const Text("CM · Coin Metrics · BTC / USDT 分钟参考价 · 无需密钥 · 10 次 / 6 秒 / IP"),
-      const Text("CB · Coinbase Exchange · BTC / USDT 最近 USD 成交 · 无需密钥 · 10 次 / 秒 / IP"),
-      const Divider(),
-      const Text("EODHD · SPY / QQQ / NVDA / TSLA / SPCX · 免费个人密钥每天 20 次，提供可用的收盘价。具备延迟行情权限时约延迟 15–20 分钟。"),
-      if(widget.preview)const Text("预览使用模拟报价。")else...[
-        const SizedBox(height:8),
-        Text(widget.hasKey?"EODHD 密钥已保存在此设备":"尚未配置 EODHD 密钥"),
-        TextField(controller:token,enabled:!clear,obscureText:true,autocorrect:false,enableSuggestions:false,
-          decoration:const InputDecoration(labelText:"新的 EODHD 密钥")),
-        if(widget.hasKey)CheckboxListTile(value:clear,title:const Text("清除已保存的密钥"),
-          onChanged:(value)=>setState(()=>clear=value??false)),
+      _providerBlock(context,'cm','CM · Coin Metrics','BTC / USDT 分钟参考价 · 无需密钥 · 10 次 / 6 秒 / IP'),
+      const SizedBox(height:10),
+      _providerBlock(context,'cb','CB · Coinbase Exchange','BTC / USDT 最近 USD 成交 · 无需密钥 · 10 次 / 秒 / IP'),
+      const Divider(height:20),
+      _providerBlock(context,'eodhd','EODHD','SPY / QQQ / NVDA / TSLA / SPCX · 免费个人密钥每天 20 次，提供可用的收盘价。具备延迟行情权限时约延迟 15–20 分钟。'),
+      const SizedBox(height:10),
+      Text(_hasKey?'密钥状态：已配置（本机安全存储）':'密钥状态：未配置',key:const ValueKey('eodhd-key-status')),
+      if(widget.preview)Padding(
+        padding:const EdgeInsets.only(top:4),
+        child:Text('预览使用模拟报价，密钥仅保存在本次预览内存。',style:Theme.of(context).textTheme.bodySmall),
+      ),
+      const SizedBox(height:8),
+      TextField(
+        key:const ValueKey('eodhd-key-input'),
+        controller:token,
+        enabled:!_clearing,
+        obscureText:true,
+        autocorrect:false,
+        enableSuggestions:false,
+        decoration:const InputDecoration(labelText:'新的 EODHD 密钥'),
+      ),
+      if(_hasKey)...[
+        const SizedBox(height:10),
+        FilledButton(
+          key:const ValueKey('clear-eodhd-key'),
+          style:FilledButton.styleFrom(
+            backgroundColor:const Color(0xFFD32F2F),
+            foregroundColor:Colors.white,
+          ),
+          onPressed:_clearing?null:()async{
+            setState(()=>_clearing=true);
+            try{
+              await widget.onClearKey();
+              if(mounted){
+                token.clear();
+                setState(()=>_hasKey=false);
+              }
+            }finally{
+              if(mounted)setState(()=>_clearing=false);
+            }
+          },
+          child:const Text('清除密钥'),
+        ),
       ],
     ])),
     actions:[
-      TextButton(onPressed:()=>Navigator.pop(context),child:const Text("取消")),
-      FilledButton(onPressed:()=>Navigator.pop(context,(selected,clear?"":token.text.trim().isEmpty?null:token.text.trim())),
-        child:Text(widget.preview?"完成":"保存")),
+      TextButton(onPressed:_clearing?null:()=>Navigator.pop(context),child:const Text("取消")),
+      FilledButton(onPressed:_clearing?null:()=>Navigator.pop(context,(selected,token.text.trim().isEmpty?null:token.text.trim())),
+        child:const Text("保存")),
     ],
   );
 }

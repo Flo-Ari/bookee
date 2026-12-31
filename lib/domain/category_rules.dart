@@ -52,7 +52,7 @@ class CategoryRules {
     if(old==next)return s;
     String rename(String category)=>category==old?next:category;
     final entries=s.entries.map((e)=>e.type==type&&e.category==old?LedgerEntry(
-      id:e.id,type:e.type,category:next,note:e.note,date:e.date,cents:e.cents,tags:e.tags):e).toList();
+      id:e.id,type:e.type,category:next,note:e.note,date:e.date,cents:e.cents,tags:e.tags,time:e.time):e).toList();
     final history=<(int,String),int>{};
     for(final h in s.history){
       final key=(h.year,type=='expense'?rename(h.category):h.category);
@@ -74,6 +74,6 @@ class CategoryRules {
     final previous=icons[type]?.remove(old);
     if(!merge&&previous!=null)icons[type]![next]=previous;
     return LedgerSnapshot(history.entries.map((e)=>HistoricAmount(e.key.$1,e.key.$2,e.value)).toList(),
-      entries,cats,budgets:budgets.entries.map((e)=>LedgerBudget(e.key.$1,e.key.$2,e.value)).toList(),annualBudgets:s.annualBudgets==null?null:annual.entries.map((e)=>AnnualBudget(e.key.$1,e.key.$2,e.value)).toList(),categoryIcons:icons,assetTotals:s.assetTotals,holdings:s.holdings,rules:s.rules?.map((r)=>r.type==type&&r.category==old?r.copy(category:next):r).toList(),books:s.books,bookName:s.bookName,baseCurrency:s.baseCurrency);
+      entries,cats,budgets:budgets.entries.map((e)=>LedgerBudget(e.key.$1,e.key.$2,e.value)).toList(),annualBudgets:s.annualBudgets==null?null:annual.entries.map((e)=>AnnualBudget(e.key.$1,e.key.$2,e.value)).toList(),categoryIcons:icons,assetTotals:s.assetTotals,holdings:s.holdings,mdpSettings:s.mdpSettings,rules:s.rules?.map((r)=>r.type==type&&r.category==old?r.copy(category:next):r).toList(),books:s.books,bookName:s.bookName,baseCurrency:s.baseCurrency);
   }
 }

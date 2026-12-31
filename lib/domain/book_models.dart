@@ -52,10 +52,10 @@ class LedgerBook {
 }
 LedgerSnapshot copySnapshot(LedgerSnapshot s,{List<LedgerEntry>? entries,List<HistoricAmount>? history,
   Map<String,List<String>>? categories,Map<String,Map<String,String>>? icons,List<LedgerBudget>? budgets,
-  List<AnnualBudget>? annualBudgets,AssetTotals? assets,List<MarketHolding>? holdings,List<RecurringRule>? rules,List<LedgerBook>? books,String? bookName,String? baseCurrency})
+  List<AnnualBudget>? annualBudgets,AssetTotals? assets,List<MarketHolding>? holdings,MdpSettings? mdpSettings,List<RecurringRule>? rules,List<LedgerBook>? books,String? bookName,String? baseCurrency})
   =>LedgerSnapshot(history??s.history,entries??s.entries,categories??s.categories,budgets:budgets??s.budgets,
     annualBudgets:annualBudgets??s.annualBudgets,categoryIcons:icons??s.categoryIcons,assetTotals:assets??s.assetTotals,holdings:holdings??s.holdings,
-    rules:rules??s.rules,books:books??s.books,bookName:bookName??s.bookName,baseCurrency:baseCurrency??s.baseCurrency);
+    mdpSettings:mdpSettings??s.mdpSettings,rules:rules??s.rules,books:books??s.books,bookName:bookName??s.bookName,baseCurrency:baseCurrency??s.baseCurrency);
 /// Generate all due occurrences in one snapshot, advance the cursor even when
 /// the deterministic ID already exists. Deleted occurrences are not recreated.
 LedgerSnapshot applyRecurring(LedgerSnapshot s,DateTime now){

@@ -84,11 +84,11 @@ class BookStore implements LedgerStore {
       final cats=s.categories.map((k,v)=>MapEntry(k,List<String>.of(v)));
       for(final r in old.rules??<RecurringRule>[]){final list=cats.putIfAbsent(r.type,()=>[]);if(!list.contains(r.category))list.add(r.category);}
       final tags={for(final e in old.entries)e.id:e.tags};
-      final entries=s.entries.map((e)=>LedgerEntry(id:e.id,type:e.type,category:e.category,note:e.note,date:e.date,cents:e.cents,tags:tags[e.id]??e.tags)).toList();
+      final entries=s.entries.map((e)=>LedgerEntry(id:e.id,type:e.type,category:e.category,note:e.note,date:e.date,cents:e.cents,tags:tags[e.id]??e.tags,time:e.time)).toList();
       incoming=copySnapshot(s,categories:cats,entries:entries,books:old.books??[],rules:old.rules??[],bookName:old.bookName??'默认账本');
     }
     final oldHoldings={for(final book in old.books??<LedgerBook>[])book.id:book.data.holdings};
-    incoming=copySnapshot(incoming,holdings:incoming.holdings??old.holdings,books:[
+    incoming=copySnapshot(incoming,holdings:incoming.holdings??old.holdings,mdpSettings:incoming.mdpSettings??old.mdpSettings,books:[
       for(final book in incoming.books??<LedgerBook>[])
         LedgerBook(book.id,book.name,copySnapshot(book.data,holdings:book.data.holdings??oldHoldings[book.id])),
     ]);
@@ -101,6 +101,7 @@ class BookStore implements LedgerStore {
   }
   Future<void> setPreference(String key,String value)async{
     if(key==AssetTotals.preferenceKey&&active!='default'){await _change((s)=>copySnapshot(s,assets:AssetTotals.decode(value)));return;}
+    if(key==MdpSettings.preferenceKey){await _serial(()=>root.setPreference(key,value));return;}
     await root.setPreference(key,value);
   }
   TagPool _poolFrom(LedgerSnapshot s)=>TagPool.fromEntries([...s.entries,for(final b in s.books??<LedgerBook>[])...b.data.entries]);

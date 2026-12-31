@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
@@ -8,6 +11,7 @@ import 'package:bookee/domain/asset_totals.dart';
 import 'package:bookee/domain/market_holdings.dart';
 import 'package:bookee/application/ledger_service.dart';
 import 'package:bookee/application/book_store.dart';
+import 'package:bookee/infrastructure/market_prices.dart';
 import 'package:bookee/workbook.dart';
 
 void main(){
@@ -97,7 +101,9 @@ void main(){
       final db=LedgerDatabase(databasePath:path);
       await db.open();
       final initial=await db.snapshot();
+      expect(await db.db.getVersion(),6);
       expect(initial.entries.single.note,'旧账单');
+      expect(initial.entries.single.time,isNull);
       expect(initial.history.single.cents,11111);
       expect(initial.budgets,isEmpty);
       await db.saveBudget(const LedgerBudget('2026-12','',50000));
@@ -143,5 +149,127 @@ void main(){
       expect((await sorted.snapshot()).annualBudgets!.single.cents,200000);
       await sorted.db.close();
     }finally{await dir.delete(recursive:true);}
+  });
+
+  test('SQLite v5 preserves legacy rows, tags and preferences through v6 and reopen',()async{
+    final dir=await Directory.systemTemp.createTemp('bookee-v5');
+    addTearDown(()=>dir.delete(recursive:true));
+    final path='${dir.path}/test.db';
+    final old=await openDatabase(path,version:5,onCreate:(d,_)async{
+      await d.execute("CREATE TABLE entries(id TEXT PRIMARY KEY,type TEXT NOT NULL,category TEXT NOT NULL,cents INTEGER NOT NULL,date TEXT NOT NULL,note TEXT NOT NULL,tags TEXT NOT NULL DEFAULT '[]')");
+      await d.execute('CREATE TABLE history(year INTEGER NOT NULL,category TEXT NOT NULL,cents INTEGER NOT NULL,PRIMARY KEY(year,category))');
+      await d.execute("CREATE TABLE categories(type TEXT NOT NULL,name TEXT NOT NULL,icon TEXT NOT NULL DEFAULT '',PRIMARY KEY(type,name))");
+      await d.execute('CREATE TABLE preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
+      await LedgerDatabase.createBudgets(d);
+      await LedgerDatabase.createAnnualBudgets(d);
+      await d.insert('entries',{'id':'legacy','type':'expense','category':'餐饮','date':'2026-12-01',
+        'note':'保留','cents':1234,'tags':'["常用"]'});
+      await d.insert('categories',{'type':'expense','name':'餐饮','icon':'meal'});
+      await d.insert('preferences',{'key':'local_setting','value':'keep'});
+    });
+    final originalPreferences=await old.query('preferences');
+    await old.close();
+
+    final db=LedgerDatabase(databasePath:path);
+    await db.open();
+    expect(await db.db.getVersion(),6);
+    final before=await db.snapshot();
+    expect(before.entries.single.time,isNull);
+    expect(before.entries.single.tags,['常用']);
+    expect(before.entries.single.cents,1234);
+    expect(before.icon('expense','餐饮'),'meal');
+    expect(await db.db.query('preferences'),originalPreferences);
+
+    final secrets=MemoryMdpSecretStore();
+    await MarketPrices.setCryptoProvider(CryptoQuotes.coinbase,secrets:secrets);
+    const settings=MdpSettings(cryptoProvider:CryptoQuotes.coinbase);
+    expect(await MarketPrices.loadPersonalSettings(db,secrets:secrets),settings);
+    expect(await db.preference(MdpSettings.preferenceKey),settings.encode());
+    await db.save(const LedgerEntry(id:'timed',type:'expense',category:'餐饮',date:'2026-12-01',
+      note:'新账单',cents:900,time:'09:17:28'));
+    await db.db.close();
+
+    final reopened=LedgerDatabase(databasePath:path);
+    await reopened.open();
+    addTearDown(reopened.db.close);
+    final after=await reopened.snapshot();
+    expect(after.entries.map((e)=>(e.id,e.time)),[('timed','09:17:28'),('legacy',null)]);
+    expect(after.mdpSettings,settings);
+    expect(await reopened.preference('local_setting'),'keep');
+    await MarketPrices.setCryptoProvider(CryptoQuotes.coinMetrics,secrets:secrets);
+    expect(await MarketPrices.loadPersonalSettings(reopened,secrets:secrets),settings);
+  });
+
+  test('XLSX v11 restores entry times and personal settings while v1–v10 preserve local settings',()async{
+    final dir=await Directory.systemTemp.createTemp('bookee-v11');
+    addTearDown(()=>dir.delete(recursive:true));
+    final db=LedgerDatabase(databasePath:'${dir.path}/test.db');
+    await db.open();
+    addTearDown(db.db.close);
+    final store=BookStore(db);
+    final secrets=MemoryMdpSecretStore();
+    const token='fixture-eodhd-secret-12345';
+    const settings=MdpSettings(cryptoProvider:CryptoQuotes.coinbase);
+    final legacy=await store.fullSnapshot();
+
+    await MarketPrices.setEodhdKey(token,secrets:secrets);
+    await MarketPrices.savePersonalSettings(store,settings,secrets:secrets);
+    await store.save(const LedgerEntry(id:'root-timed',type:'expense',category:'餐饮',date:'2026-12-01',
+      note:'',cents:100,time:'12:09:01',tags:['午餐']));
+    await store.save(const LedgerEntry(id:'root-legacy',type:'expense',category:'交通',date:'2026-12-01',
+      note:'',cents:200));
+    await store.create('旅行账本');
+    final secondary=store.active;
+    await store.save(const LedgerEntry(id:'extra-timed',type:'expense',category:'餐饮',date:'2026-12-01',
+      note:'',cents:300,time:'00:00:00'));
+    await store.save(const LedgerEntry(id:'extra-legacy',type:'expense',category:'交通',date:'2026-12-01',
+      note:'',cents:400));
+    final bytes=LedgerWorkbook.encode(await store.fullSnapshot());
+    final excel=Excel.decodeBytes(bytes);
+    expect(excel['Meta'].rows[1][1]!.value.toString(),'11');
+    expect(excel['Transactions'].rows.first.map((c)=>c!.value.toString()),
+      ['id','type','category','amount_base','date','note','time']);
+    expect(latin1.decode(bytes),isNot(contains(token)));
+    for(final sheet in excel.tables.values){
+      for(final row in sheet.rows){
+        expect(row.map((c)=>c?.value.toString()).join(' '),isNot(contains(token)));
+      }
+    }
+    final preferences=await db.db.query('preferences');
+    expect(jsonEncode(preferences),isNot(contains(token)));
+    expect(await secrets.read('personal_eodhd_key'),token);
+
+    final decoded=LedgerWorkbook.decode(bytes);
+    expect(decoded.mdpSettings,settings);
+    expect({for(final e in decoded.entries)e.id:e.time},{'root-timed':'12:09:01','root-legacy':null});
+    expect(decoded.entries.firstWhere((e)=>e.id=='root-timed').tags,['午餐']);
+    expect({for(final e in decoded.books!.single.data.entries)e.id:e.time},
+      {'extra-timed':'00:00:00','extra-legacy':null});
+    await MarketPrices.savePersonalSettings(store,MdpSettings.defaults,secrets:secrets);
+    await store.restoreLibrary(decoded);
+    expect((await store.fullSnapshot()).mdpSettings,settings);
+    await store.select(secondary);
+    expect((await store.snapshot()).entries.firstWhere((e)=>e.id=='extra-timed').time,'00:00:00');
+    expect(await MarketPrices.loadPersonalSettings(store,secrets:secrets),settings);
+
+    final olderFiles=[
+      for(var version=1;version<=5;version++)
+        Excel.decodeBytes(LedgerWorkbook.encode(legacy))
+          ..['Meta'].cell(CellIndex.indexByString('B2')).value=IntCellValue(version),
+      Excel.decodeBytes(LedgerWorkbook.encode(copySnapshot(legacy,bookName:'原账本'))),
+      Excel.decodeBytes(LedgerWorkbook.encode(copySnapshot(legacy,books:[
+        LedgerBook('usd','美元账本',copySnapshot(legacy,baseCurrency:'USD')),
+      ]))),
+      for(final symbol in [MarketSymbol.spy,MarketSymbol.usdt,MarketSymbol.nvda])
+        Excel.decodeBytes(LedgerWorkbook.encode(copySnapshot(legacy,holdings:[MarketHolding(symbol,'1')]))),
+    ];
+    for(final (index,file) in olderFiles.indexed){
+      expect(file['Meta'].rows[1][1]!.value.toString(),'${index+1}');
+      final older=LedgerWorkbook.decode(Uint8List.fromList(file.encode()!));
+      expect(older.mdpSettings,isNull);
+      await store.restoreLibrary(older);
+      expect(await db.preference(MdpSettings.preferenceKey),settings.encode());
+    }
+    expect(await secrets.read('personal_eodhd_key'),token);
   });
 }

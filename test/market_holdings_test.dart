@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:bookee/application/book_store.dart';
@@ -206,6 +207,127 @@ void main() {
     expect((await books.snapshot()).assetTotals?.assetCents ?? 0, 0);
   });
 
+  test('MDP settings accept only a known crypto provider and redact invalid JSON', () {
+    const settings = MdpSettings(cryptoProvider: CryptoQuotes.coinbase);
+    expect(MdpSettings.decode(null), isNull);
+    expect(MdpSettings.decode(settings.encode()), settings);
+    expect(MdpSettings.decode(settings.encode()).hashCode, settings.hashCode);
+    const invalid = 'fixture-private-value';
+    final rejected = throwsA(isA<FormatException>()
+        .having((error) => error.toString(), 'message', isNot(contains(invalid))));
+    for (final key in ['api_token', 'key', 'eodhdKey', 'token', 'unexpected']) {
+      final map = {...settings.toMap(), key: invalid};
+      expect(() => MdpSettings.fromMap(map), rejected);
+      expect(() => MdpSettings.decode(jsonEncode(map)), rejected);
+    }
+    for (final raw in ['null', '[]', '{}', '{"cryptoProvider":0}',
+      '{"cryptoProvider":"$invalid"}', '{"cryptoProvider": "$invalid"']) {
+      expect(() => MdpSettings.decode(raw), rejected);
+    }
+  });
+
+  test('XLSX v11 rejects tampered MDP records and invalid transaction times', () {
+    const snapshot = LedgerSnapshot([], [
+      LedgerEntry(id: 'one', type: 'expense', category: '餐饮', note: '',
+          date: '2026-12-01', cents: 100, time: '09:15:30'),
+    ], {'expense': ['餐饮'], 'income': ['工资']}, mdpSettings: MdpSettings.defaults);
+    final original = LedgerWorkbook.encode(snapshot);
+    final workbook = Excel.decodeBytes(original);
+    final mdpRow = workbook['Library'].rows.indexWhere((row) => row[1]?.value.toString() == 'mdp');
+    expect(mdpRow, greaterThan(0));
+    void reject(Excel file) {
+      expect(() => LedgerWorkbook.decode(Uint8List.fromList(file.encode()!)),
+          throwsA(isA<FormatException>().having((error) => error.toString(),
+              'message', isNot(contains('fixture-private-value')))));
+    }
+    for (final key in ['api_token', 'key', 'eodhdKey', 'token', 'unexpected']) {
+      final file = Excel.decodeBytes(original);
+      file['Library'].cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: mdpRow)).value =
+          TextCellValue(jsonEncode({'cryptoProvider': 'coinbase', key: 'fixture-private-value'}));
+      reject(file);
+    }
+    final duplicate = Excel.decodeBytes(original);
+    duplicate['Library'].appendRow([TextCellValue('default'), TextCellValue('mdp'),
+      TextCellValue(MdpSettings.defaults.encode())]);
+    reject(duplicate);
+    final secondary = Excel.decodeBytes(original);
+    secondary['Library'].cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: mdpRow)).value =
+        TextCellValue('another-book');
+    reject(secondary);
+    workbook['Transactions'].cell(CellIndex.indexByString('G2')).value = TextCellValue('24:00:00');
+    reject(workbook);
+  });
+
+  test('XLSX v10 rejects an MDP row or time in a secondary ledger', () {
+    const entry = LedgerEntry(id: 'extra', type: 'expense', category: '餐饮', note: '',
+        date: '2026-12-01', cents: 100);
+    const cats = {'expense': ['餐饮'], 'income': ['工资']};
+    final secondary = LedgerSnapshot([], [entry], cats,
+        holdings: [MarketHolding(MarketSymbol.nvda, '1')]);
+    final original = LedgerWorkbook.encode(LedgerSnapshot([], [], cats,
+        books: [LedgerBook('second', '独立账本', secondary)]));
+    final mdp = Excel.decodeBytes(original);
+    expect(mdp['Meta'].rows[1][1]!.value.toString(), '10');
+    mdp['Library'].appendRow([TextCellValue('default'), TextCellValue('mdp'),
+      TextCellValue(MdpSettings.defaults.encode())]);
+    expect(() => LedgerWorkbook.decode(Uint8List.fromList(mdp.encode()!)), throwsFormatException);
+
+    final timed = Excel.decodeBytes(original);
+    final row = timed['Library'].rows.indexWhere((cells) => cells[1]?.value.toString() == 'entries');
+    timed['Library'].cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: row)).value =
+        TextCellValue(jsonEncode({...entry.toMap(), 'time': '13:55:03'}));
+    expect(() => LedgerWorkbook.decode(Uint8List.fromList(timed.encode()!)), throwsFormatException);
+
+    final timedBook = copySnapshot(secondary, entries: [
+      LedgerEntry.fromMap({...entry.toMap(), 'time': '13:55:03'}),
+    ]);
+    final v11 = LedgerWorkbook.encode(LedgerSnapshot([], [], cats,
+        books: [LedgerBook('second', '独立账本', timedBook)]));
+    expect(Excel.decodeBytes(v11)['Meta'].rows[1][1]!.value.toString(), '11');
+    expect(LedgerWorkbook.decode(v11).books!.single.data.entries.single.time, '13:55:03');
+  });
+
+  test('market refresh uses personal settings and the injected secret store', () async {
+    final db = LedgerDatabase(seedTransactions: false);
+    await db.open();
+    final secrets = MemoryMdpSecretStore();
+    const token = 'fixture-eodhd-key';
+    expect(await MarketPrices.hasEodhdKey(secrets: secrets), isFalse);
+    await MarketPrices.setEodhdKey(' $token ', secrets: secrets);
+    expect(await MarketPrices.hasEodhdKey(secrets: secrets), isTrue);
+    const settings = MdpSettings(cryptoProvider: CryptoQuotes.coinbase);
+    await MarketPrices.savePersonalSettings(db, settings, secrets: secrets);
+    expect(await MarketPrices.cryptoProvider(secrets: secrets), CryptoQuotes.coinbase);
+    await MarketPrices.setCryptoProvider(CryptoQuotes.coinMetrics, secrets: secrets);
+
+    final requests = <Uri>[];
+    final client = MockClient((request) async {
+      requests.add(request.url);
+      if (request.url.host == 'api.exchange.coinbase.com') {
+        return http.Response('{"price":"50000","time":"${asOf.toIso8601String()}"}', 200);
+      }
+      return http.Response(
+          '{"code":"QQQ.US","close":450.25,"timestamp":${asOf.millisecondsSinceEpoch ~/ 1000}}', 200);
+    });
+    final btc = await MarketPrices.refresh(MarketSymbol.btc, 'USD',
+        client: client, store: db, secrets: secrets);
+    expect(btc.quote.source, MarketSource.coinbase);
+    final etf = await MarketPrices.refresh(MarketSymbol.qqq, 'USD',
+        client: client, store: db, secrets: secrets);
+    expect(etf.quote.source, MarketSource.eodhd);
+    expect(requests.last.queryParameters['api_token'], token);
+    final failing = MockClient((request) async => throw http.ClientException('network error', request.url));
+    await expectLater(MarketPrices.refresh(MarketSymbol.qqq, 'USD',
+      client: failing, store: db, secrets: secrets),
+      throwsA(isA<StateError>().having((error) => error.toString(), 'message', isNot(contains(token)))));
+
+    await MarketPrices.clearEodhdKey(secrets: secrets);
+    expect(await MarketPrices.hasEodhdKey(secrets: secrets), isFalse);
+    await expectLater(MarketPrices.refresh(MarketSymbol.qqq, 'USD',
+        client: client, store: db, secrets: secrets), throwsStateError);
+    expect(requests, hasLength(2));
+  });
+
   testWidgets(
       'Assets summary counts local holdings once, and a failed refresh preserves the cached mark',
       (tester) async {
@@ -241,17 +363,27 @@ void main() {
     await tester.tap(providers);await tester.pumpAndSettle();
     expect(find.text('MDP · 行情来源'),findsOneWidget);
     expect(find.textContaining('自动报价'),findsNothing);
-    await tester.tap(find.text('完成'));await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));await tester.pumpAndSettle();
     await tester.tap(refresh);await tester.pumpAndSettle();
-    expect(find.textContaining('最近尝试'),findsOneWidget);
-    expect(find.textContaining('已保留先前报价'),findsOneWidget);
-    await tester.tap(find.text(MarketSymbol.btc.title));
+    expect(find.textContaining('最近尝试'),findsNothing);
+    expect(find.textContaining('已保留先前报价'),findsNothing);
+    expect(find.byType(SnackBar),findsOneWidget);
+    expect(find.text('报价更新失败，已保留原有估值'),findsOneWidget);
+    final summaryCard=find.byType(AssetSummaryCard);
+    for(final forbidden in ['CM','CB','EODHD','已过期','已获取报价','更新失败','2026-12-21']){
+      expect(find.descendant(of:summaryCard,matching:find.textContaining(forbidden)),findsNothing);
+    }
+    expect(find.descendant(of:summaryCard,matching:find.text('数量 0.001')),findsOneWidget);
+    final btcTile=find.text(MarketSymbol.btc.title);
+    await tester.ensureVisible(btcTile);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('刷新 BTC 报价'));
+    await tester.tap(btcTile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('更新 BTC 报价'));
     await tester.pumpAndSettle();
     expect(find.text('报价服务暂不可用'), findsOneWidget);
     expect(find.text('估值 ¥350.00'), findsOneWidget);
-    await tester.tap(find.text('保存资产'));
+    await tester.tap(find.byKey(const ValueKey('asset-save')));
     await tester.pumpAndSettle();
     final holding = (await db.snapshot()).holdings!.singleWhere((item)=>item.symbol==MarketSymbol.btc);
     expect(holding.mark!.quote.usdPrice, '50000');
@@ -281,10 +413,10 @@ void main() {
     expect(find.byIcon(Icons.stacked_line_chart),findsOneWidget);
     expect(find.byKey(const ValueKey('asset-input')),findsNothing);
     await tester.enterText(find.byKey(const ValueKey('holding-quantity-QQQ')),'0.125');
-    await tester.tap(find.text('刷新 QQQ 报价'));await tester.pumpAndSettle();
+    await tester.tap(find.text('更新 QQQ 报价'));await tester.pumpAndSettle();
     expect(find.text('估值 ¥350.00'),findsOneWidget);
     expect(find.textContaining('ETF 延迟报价或收盘价'),findsOneWidget);
-    await tester.tap(find.text('保存资产'));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('asset-save')));await tester.pumpAndSettle();
     final snapshot=await db.snapshot();
     expect(snapshot.holdings!.single.quantity,'0.125');
     expect(snapshot.assetTotals!.assetCents,2000);
@@ -319,13 +451,113 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('录入参考价'),findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('holding-quantity-SPCX')),'0.125');
-    await tester.tap(find.text('刷新 SPCX 报价'));
+    await tester.tap(find.text('更新 SPCX 报价'));
     await tester.pumpAndSettle();
     expect(find.text('估值 ¥144.00'),findsOneWidget);
-    await tester.tap(find.text('保存资产'));
+    await tester.tap(find.byKey(const ValueKey('asset-save')));
     await tester.pumpAndSettle();
     final holding=(await db.snapshot()).holdings!.single;
     expect(holding.symbol,MarketSymbol.spcx);
     expect(holding.quantity,'0.125');
+  });
+
+  testWidgets('asset summary uses a symmetric 2x2 layout and edit dialog keeps 3 buttons on one row', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360,640));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final db=LedgerDatabase(seedTransactions:false);
+    await db.open();
+    await db.replace(copySnapshot(await db.snapshot(),
+      assets:const AssetTotals(120000,30000),
+      holdings:[MarketHolding(MarketSymbol.btc,'0.25',
+        mark:MarketMark(MarketQuote('50000',asOf,MarketSource.coinMetrics),'CNY',BigInt.from(7),BigInt.one,asOf))]));
+    await tester.pumpWidget(LedgerApp(db,previewMarket:(s,b)async=>
+      MarketMark(MarketQuote('50000',asOf,MarketSource.preview),b,BigInt.from(7),BigInt.one,asOf)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('bottom-nav-tab-other')));
+    await tester.pumpAndSettle();
+
+    final countRect=tester.getRect(find.byKey(const ValueKey('asset-metric-项目数量')));
+    final netRect=tester.getRect(find.byKey(const ValueKey('asset-metric-净资产')));
+    final assetRect=tester.getRect(find.byKey(const ValueKey('asset-metric-资产')));
+    final debtRect=tester.getRect(find.byKey(const ValueKey('asset-metric-负债')));
+    expect(countRect.center.dy,closeTo(netRect.center.dy,0.5));
+    expect(assetRect.center.dy,closeTo(debtRect.center.dy,0.5));
+    expect(assetRect.top,greaterThan(countRect.bottom));
+    expect(debtRect.top,greaterThan(netRect.bottom));
+    expect(countRect.center.dx,closeTo(assetRect.center.dx,0.5));
+    expect(netRect.center.dx,closeTo(debtRect.center.dx,0.5));
+    expect(countRect.width,closeTo(netRect.width,0.5));
+    expect(assetRect.width,closeTo(debtRect.width,0.5));
+
+    final btcTile=find.text(MarketSymbol.btc.title);
+    await tester.ensureVisible(btcTile);
+    await tester.pumpAndSettle();
+    await tester.tap(btcTile);
+    await tester.pumpAndSettle();
+    expect(find.text('更新 BTC 报价'),findsOneWidget);
+    expect(find.text('保存'),findsOneWidget);
+    expect(find.text('保存资产'),findsNothing);
+    final deleteRect=tester.getRect(find.byKey(const ValueKey('asset-delete-holding')));
+    final cancelRect=tester.getRect(find.byKey(const ValueKey('asset-cancel')));
+    final saveRect=tester.getRect(find.byKey(const ValueKey('asset-save')));
+    expect(deleteRect.left,lessThan(cancelRect.left));
+    expect(cancelRect.left,lessThan(saveRect.left));
+    expect(deleteRect.center.dy,closeTo(cancelRect.center.dy,0.5));
+    expect(cancelRect.center.dy,closeTo(saveRect.center.dy,0.5));
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('MDP dialog formats descriptions with 2-char indent, manages EODHD key and persists provider', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final db=LedgerDatabase(seedTransactions:false);
+    await db.open();
+    final secrets=MemoryMdpSecretStore();
+    const secretToken='test-eodhd-secret-1234';
+    await tester.pumpWidget(LedgerApp(db,mdpSecretStore:secrets));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('bottom-nav-tab-other')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('market-data-providers')));
+    await tester.pumpAndSettle();
+    for(final id in ['cm','cb','eodhd']){
+      final title=find.byKey(ValueKey('mdp-title-$id'));
+      final body=find.byKey(ValueKey('mdp-body-$id'));
+      final indent=find.byKey(ValueKey('mdp-indent-$id'));
+      expect(tester.getRect(body).top,greaterThanOrEqualTo(tester.getRect(title).bottom));
+      final bodyStyle=Theme.of(tester.element(body)).textTheme.bodyMedium??const TextStyle(fontSize:14);
+      final expectedIndent=MediaQuery.textScalerOf(tester.element(body)).scale(bodyStyle.fontSize??14.0)*2;
+      expect(tester.getSize(indent).width,closeTo(expectedIndent,0.5));
+    }
+    expect(find.byKey(const ValueKey('eodhd-key-status')),findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('eodhd-key-status'))).data,'密钥状态：未配置');
+    expect(find.byKey(const ValueKey('clear-eodhd-key')),findsNothing);
+
+    await tester.tap(find.text('CB'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('eodhd-key-input')),secretToken);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect((await MarketPrices.loadPersonalSettings(db,secrets:secrets)).cryptoProvider,CryptoQuotes.coinbase);
+    expect(await MarketPrices.hasEodhdKey(secrets:secrets),isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('market-data-providers')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('eodhd-key-status'))).data,'密钥状态：已配置（本机安全存储）');
+    expect(find.textContaining(secretToken),findsNothing);
+    final clearBtnFinder=find.byKey(const ValueKey('clear-eodhd-key'));
+    expect(clearBtnFinder,findsOneWidget);
+    final clearBtn=tester.widget<FilledButton>(clearBtnFinder);
+    expect(clearBtn.style?.backgroundColor?.resolve({}),const Color(0xFFD32F2F));
+    expect(clearBtn.style?.foregroundColor?.resolve({}),Colors.white);
+
+    await tester.ensureVisible(clearBtnFinder);
+    await tester.tap(clearBtnFinder);
+    await tester.pumpAndSettle();
+    expect(await MarketPrices.hasEodhdKey(secrets:secrets),isFalse);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('eodhd-key-status'))).data,'密钥状态：未配置');
+    expect(clearBtnFinder,findsNothing);
   });
 }
