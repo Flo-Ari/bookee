@@ -1,0 +1,11 @@
+{
+  "name": "bookee-issue-feedback",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {"enabled": false},
+  "durable_objects": {"bindings": [{"name": "FEEDBACK", "class_name": "FeedbackLedger"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["FeedbackLedger"]}],
+  "ratelimits": [{"name": "FEEDBACK_REQUESTS", "namespace_id": "1498959471", "simple": {"limit": 12, "period": 60}}]
+}

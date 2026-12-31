@@ -97,7 +97,7 @@ void main(){
       expect(tester.widget<SwitchListTile>(google).value,true);
       expect(tester.widget<SwitchListTile>(one).value,true);
       expect(find.text('上传新文件'),findsWidgets);
-      expect(find.textContaining('替换已有文件请在'),findsWidgets);
+      expect(find.textContaining('本应用可上传新文件'),findsNothing);
       expect(find.byKey(const ValueKey('open-cloud-backup')),findsNothing);
       await tester.ensureVisible(google);await tester.tap(find.descendant(of:google,matching:find.byType(Switch)));await tester.pumpAndSettle();
       expect(CloudSelection.read(await db.preference(CloudSelection.key)).enabled,{BackupProvider.oneDrive});
