@@ -36,4 +36,8 @@ Worker 的普通变量为 `FEEDBACK_ORIGIN`（无路径和尾部斜杠）、`GIT
 
 若 GitHub 下载的密钥以 `BEGIN RSA PRIVATE KEY` 开头，可在受保护的环境用 `openssl pkcs8 -topk8 -nocrypt -in github-app.pem` 转换成 `BEGIN PRIVATE KEY` 格式，并将输出直接交给 Worker 的 secret 录入流程。
 
-在 `cloud/feedback` 运行 `npx wrangler deploy --keep-vars` 保留控制台配置的普通变量。部署后，`GET /healthz` 应返回 `200`。发布前确认 `feedbackConfigured: true`，并用 GitHub 的只读管理信息核对安装范围、权限和 #7 的开放状态。健康接口只确认 Worker 配置项存在。GitHub Actions 仓库变量 `BOOKEE_FEEDBACK_ORIGIN` 为原生构建提供反馈地址，未配置时仅提供本地草稿。
+在部署机运行 `node verify-installation.js <公开 Client ID> <本地私钥路径>`，核验该专用 App 归属 `Flo-Ari`、权限仅含 `issues: write` 与 `metadata: read`、唯一活跃安装仅选择 `Flo-Ari/bookee`（ID `1498959471`），并在完成后立即撤销临时只读 `metadata: read` 令牌，输出数字 `GITHUB_INSTALLATION_ID`。
+
+首次注入配置时，将 PKCS#8 私钥写入工作区外的受保护临时 JSON 文件，在 `cloud/feedback` 运行 `npx wrangler deploy --strict --var FEEDBACK_ORIGIN:... --var GITHUB_APP_CLIENT_ID:... --var GITHUB_INSTALLATION_ID:... --secrets-file <临时受保护JSON>` 一次注入变量与 Secret，部署完成后立即删除临时私钥与 JSON 文件。复用已有线上配置升级时，运行 `npx wrangler deploy --keep-vars` 保留控制台已配置的普通变量与 Secret。
+
+部署后，`GET /healthz` 应返回 `200`。发布前确认 `feedbackConfigured: true`，并结合 `verify-installation.js` 与只读 GitHub API 核对安装范围、权限和 #7 的开放状态。健康接口只确认 Worker 配置项存在。GitHub Actions 仓库变量 `BOOKEE_FEEDBACK_ORIGIN` 为原生构建提供反馈地址，未配置时仅提供本地草稿。
