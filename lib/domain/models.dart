@@ -7,6 +7,22 @@ part 'book_models.dart';
 String money(int cents) => (cents / 100).toStringAsFixed(2);
 String dateKey(DateTime t) => '${t.year.toString().padLeft(4,'0')}-${t.month.toString().padLeft(2,'0')}-${t.day.toString().padLeft(2,'0')}';
 
+bool validEntryTime(String value) =>
+    RegExp(r'^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$').hasMatch(value);
+
+String timeKey(DateTime t) =>
+    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
+
+String? normalizeEntryTime(Object? value) {
+  if (value == null) return null;
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    if (validEntryTime(trimmed)) return trimmed;
+  }
+  throw const FormatException('账单时间格式应为 HH:mm:ss');
+}
+
 int? parseMoney(String value) {
   final match = RegExp(r'^(\d{1,10})(?:\.(\d{1,2}))?$').firstMatch(value.trim());
   if (match == null) return null;
@@ -17,15 +33,19 @@ int? parseMoney(String value) {
 
 class LedgerEntry {
   final String id, type, category, note, date;
+  final String? time;
   final int cents;
   final List<String> tags;
   const LedgerEntry({required this.id, required this.type, required this.category,
-    required this.note, required this.date, required this.cents,this.tags=const []});
+    required this.note, required this.date, required this.cents,this.tags=const [],this.time});
+  int? get hour => time == null ? null : int.parse(time!.substring(0, 2));
+  String? get hourLabel => hour == null ? null : '${hour!.toString().padLeft(2, '0')}:00';
   factory LedgerEntry.fromMap(Map<String, Object?> m) => LedgerEntry(
     id: m['id'] as String, type: m['type'] as String, category: m['category'] as String,
-    note: m['note'] as String, date: m['date'] as String, cents: m['cents'] as int,tags:decodeTags(m['tags']));
+    note: m['note'] as String, date: m['date'] as String, cents: m['cents'] as int,tags:decodeTags(m['tags']),
+    time:normalizeEntryTime(m['time']));
   Map<String,Object?> toMap() => {'id':id,'type':type,'category':category,
-    'note':note,'date':date,'cents':cents,'tags':jsonEncode(tags)};
+    'note':note,'date':date,'cents':cents,'tags':jsonEncode(tags),'time':time};
 }
 
 class HistoricAmount {
@@ -47,11 +67,12 @@ class LedgerSnapshot {
   /// Null indicates an old backup with no asset field, not an explicit zero balance.
   final AssetTotals? assetTotals;
   final List<MarketHolding>? holdings;
+  final MdpSettings? mdpSettings;
   final List<RecurringRule>? rules;
   final List<LedgerBook>? books;
   final String? bookName;
   final String baseCurrency;
-  const LedgerSnapshot(this.history,this.entries,this.categories,{this.budgets=const [],this.annualBudgets,this.categoryIcons=const {},this.assetTotals,this.holdings,this.rules,this.books,this.bookName,this.baseCurrency='CNY'});
+  const LedgerSnapshot(this.history,this.entries,this.categories,{this.budgets=const [],this.annualBudgets,this.categoryIcons=const {},this.assetTotals,this.holdings,this.mdpSettings,this.rules,this.books,this.bookName,this.baseCurrency='CNY'});
   bool get hasMoneyData=>entries.isNotEmpty||history.isNotEmpty||budgets.isNotEmpty||(annualBudgets?.isNotEmpty??false)||(rules?.isNotEmpty??false)||(holdings?.isNotEmpty??false)||(assetTotals?.assetCents??0)!=0||(assetTotals?.liabilityCents??0)!=0;
   String? icon(String type,String name)=>categoryIcons[type]?[name];
 }
@@ -158,7 +179,10 @@ List<LedgerEntry> filterEntries(Iterable<LedgerEntry> entries,{
     (period==null||period.contains(e.date))&&
     (q.isEmpty||e.category.toLowerCase().contains(q)||e.note.toLowerCase().contains(q)||
       e.date.contains(q)||money(e.cents).contains(q)||e.tags.any((tag)=>tag.toLowerCase().contains(q)))).toList()
-      ..sort((a,b)=>b.date.compareTo(a.date));
+      ..sort((a,b){
+        final byDate=b.date.compareTo(a.date);
+        return byDate!=0?byDate:(b.time??'').compareTo(a.time??'');
+      });
 }
 
 Map<String,CashFlow> dailyCashFlow(Iterable<LedgerEntry> entries) {
@@ -170,9 +194,19 @@ Map<String,CashFlow> dailyCashFlow(Iterable<LedgerEntry> entries) {
 int budgetSpent(LedgerSnapshot snap,LedgerBudget budget)=>cashFlow(filterEntries(
   snap.entries,month:budget.month,type:'expense',category:budget.category)).expense;
 
-/// Trend uses actual dates only; annual historical aggregates have no daily/monthly distribution.
+/// Trend uses recorded dates and times. Daily trends cannot place untimed entries.
 List<MapEntry<String,int>> trendFor(LedgerSnapshot s,LedgerPeriod p,String type) {
   final values=<String,int>{};
+  final entries=filterEntries(s.entries,type:type,period:p);
+  if(p.kind=='日'){
+    for(var hour=0;hour<24;hour++){
+      values['${hour.toString().padLeft(2, '0')}:00']=0;
+    }
+    for(final e in entries){
+      if(e.hourLabel case final hour?)values[hour]=values[hour]!+e.cents;
+    }
+    return values.entries.toList();
+  }
   if(p.kind=='年'){
     for(int i=1;i<=12;i++){values['$i月']=0;}
   } else {
@@ -180,7 +214,7 @@ List<MapEntry<String,int>> trendFor(LedgerSnapshot s,LedgerPeriod p,String type)
       values['${d.day}日']=0;
     }
   }
-  for(final e in filterEntries(s.entries,type:type,period:p)){
+  for(final e in entries){
     final d=DateTime.parse(e.date);
     final key=p.kind=='年'?'${d.month}月':'${d.day}日';
     values.update(key,(v)=>v+e.cents,ifAbsent:()=>e.cents);

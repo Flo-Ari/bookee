@@ -22,7 +22,7 @@ void main() {
       await store.save(LedgerEntry(id:'note-$i',type:'expense',category:'餐饮',note:'很长的示例速记备注 $i',date:dateKey(DateTime.now()),cents:100));
     }
     await tester.pumpWidget(LedgerApp(store));await tester.pumpAndSettle();
-    int selected()=>tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
+    int selected()=>tester.widget<BookeeBottomNav>(find.byType(BookeeBottomNav)).selectedIndex;
     final entry=find.byKey(const ValueKey('entry-tab-content'));
     await tester.dragFrom(tester.getCenter(entry),const Offset(150,0));await tester.pumpAndSettle();
     expect(selected(),0);
@@ -32,6 +32,8 @@ void main() {
     expect(selected(),0);
     final noteScroller=find.descendant(of:notes,matching:find.byType(Scrollable));
     expect(tester.state<ScrollableState>(noteScroller).position.pixels,greaterThan(0));
+    await tester.dragFrom(tester.getTopLeft(entry)+const Offset(280,70),const Offset(-40,0));await tester.pumpAndSettle();
+    expect(selected(),0);
     await tester.dragFrom(tester.getTopLeft(entry)+const Offset(280,70),const Offset(-170,0));await tester.pumpAndSettle();
     expect(selected(),1);
     await tester.dragFrom(const Offset(100,350),const Offset(170,0));await tester.pumpAndSettle();
@@ -171,7 +173,7 @@ void main() {
     await store.setPreference(AssetTotals.preferenceKey,const AssetTotals(10000,0).encode());
     await tester.pumpWidget(LedgerApp(store));await tester.pumpAndSettle();
     Future<void> tab(String name) async {
-      await tester.tap(find.widgetWithText(NavigationDestination,name));
+      await tester.tap(find.descendant(of:find.byType(BookeeBottomNav),matching:find.text(name)));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('book-selector')),findsNothing);
       expect(find.textContaining('默认账本'),findsNothing);
@@ -260,7 +262,7 @@ void main() {
     final headerRect=tester.getRect(summary),toolbarRect=tester.getRect(toolbar);
     expect(headerRect.top,greaterThanOrEqualTo(24));
     expect(tester.getTopLeft(list).dy,toolbarRect.bottom);
-    expect(tester.getBottomRight(list).dy,lessThanOrEqualTo(tester.getTopLeft(find.byType(NavigationBar)).dy));
+    expect(tester.getBottomRight(list).dy,lessThanOrEqualTo(tester.getTopLeft(find.byType(BookeeBottomNav)).dy));
     final position=tester.state<ScrollableState>(find.descendant(of:list,matching:find.byType(Scrollable))).position;
     await tester.drag(list,const Offset(0,-350));
     await tester.pumpAndSettle();
@@ -486,8 +488,8 @@ void main() {
     expect(app.theme!.colorScheme.primary,const Color(0xFF2866A4));
     expect(app.darkTheme!.colorScheme.primary,const Color(0xFF9CD6FF));
     expect(find.byType(GlassBackdrop),findsOneWidget);
-    expect(find.ancestor(of:find.byType(NavigationBar),matching:find.byType(GlassPanel)),findsOneWidget);
-    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,0);
+    expect(find.ancestor(of:find.byType(BookeeBottomNav),matching:find.byType(GlassPanel)),findsOneWidget);
+    expect(tester.widget<BookeeBottomNav>(find.byType(BookeeBottomNav)).selectedIndex,0);
     expect(find.byType(FloatingActionButton),findsNothing);
     expect(find.byType(Editor),findsOneWidget);
     expect(find.byKey(const ValueKey('records-summary')),findsNothing);
@@ -503,7 +505,8 @@ void main() {
     await tester.tap(find.text('年账单'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('annual-balance')),findsOneWidget);
-    await tester.scrollUntilVisible(find.text('分类统计'),200,scrollable:find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('分类统计'),200,
+      scrollable:find.descendant(of:find.byKey(const ValueKey('overview-content-year')),matching:find.byType(Scrollable)));
     await tester.tap(find.text('记账'));
     await tester.pumpAndSettle();
     expect(find.text('今天'), findsOneWidget);
@@ -617,7 +620,7 @@ void main() {
       await tester.tap(find.byKey(ValueKey('asset-project-$project')));await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('holding-quantity-BTC')),findsNothing);
       await tester.enterText(find.byKey(ValueKey(field)),amount);
-      await tester.tap(find.text('保存资产'));await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('asset-save')));await tester.pumpAndSettle();
       expect(find.byType(Celebration,skipOffstage:false),findsNothing);
     }
     await enter('其他资产','asset-input','1800.50');
@@ -740,6 +743,172 @@ void main() {
     await tester.tap(find.text('取消').last);
     await tester.pumpAndSettle();
     await tester.binding.setSurfaceSize(null);
+  });
+
+  testWidgets('overview links bill tabs directly to stats and renders 24-hour trend chart', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320,740));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    final now=DateTime.now();
+    final today=DateTime(now.year,now.month,now.day);
+    final yesterday=DateTime(today.year,today.month,today.day-1);
+    await store.save(LedgerEntry(id:'today-am',type:'expense',category:'餐饮',note:'早饭',date:dateKey(today),cents:1500,time:'08:30:00'));
+    await store.save(LedgerEntry(id:'today-pm',type:'expense',category:'交通',note:'打车',date:dateKey(today),cents:3500,time:'19:45:00'));
+    await store.save(LedgerEntry(id:'yday-legacy',type:'expense',category:'购物',note:'旧记录',date:dateKey(yesterday),cents:2000));
+    await tester.pumpWidget(LedgerApp(store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('bottom-nav-tab-overview')));
+    await tester.pumpAndSettle();
+    expect(find.text('周'),findsNothing);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('overview-active-period'))).data,
+      LedgerPeriod('月',DateTime(now.year,now.month,1)).label);
+
+    await tester.tap(find.text('年账单'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('overview-active-period'))).data,'${now.year} 年');
+
+    await tester.tap(find.text('日账单'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('overview-active-period'))).data,
+      LedgerPeriod('日',today).label);
+    final dayScroll=find.descendant(of:find.byKey(const ValueKey('overview-content-day')),matching:find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('trend-bar-00:00')),200,scrollable:dayScroll);
+    await tester.pumpAndSettle();
+    for(var h=0;h<24;h++){
+      expect(find.byKey(ValueKey('trend-bar-${h.toString().padLeft(2,'0')}:00')),findsOneWidget);
+    }
+    final tickKeys=['00:00','06:00','12:00','18:00','23:00'];
+    Rect? prevRect;
+    for(final label in tickKeys){
+      final tick=find.byKey(ValueKey('trend-tick-$label'));
+      expect(tick,findsOneWidget);
+      final rect=tester.getRect(tick);
+      if(prevRect!=null)expect(rect.left,greaterThanOrEqualTo(prevRect.right-0.5));
+      prevRect=rect;
+    }
+
+    await tester.tap(find.byTooltip('上一周期'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('overview-active-period'))).data,
+      LedgerPeriod('日',yesterday).label);
+    expect(find.text('该日历史记录无整点时间'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('records pins daily expense flush right and displays whole-hour time beside amount', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320,760));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final base=DateTime(2026,12,20);
+    final d1=dateKey(DateTime(2026,12,20));
+    final d2=dateKey(DateTime(2026,12,19));
+    final d3=dateKey(DateTime(2026,12,18));
+    final d4=dateKey(DateTime(2026,12,17));
+    final entries=[
+      LedgerEntry(id:'inc-only',type:'income',category:'工资',note:'',date:d1,cents:5000,time:'09:42:15'),
+      LedgerEntry(id:'exp-only',type:'expense',category:'餐饮',note:'',date:d2,cents:2500),
+      LedgerEntry(id:'both-short',type:'income',category:'工资',note:'',date:d3,cents:1000,time:'14:15:00'),
+      LedgerEntry(id:'both-short-exp',type:'expense',category:'餐饮',note:'',date:d3,cents:1200,time:'18:05:00'),
+      LedgerEntry(id:'huge-inc',type:'income',category:'工资',note:'',date:d4,cents:AssetTotals.maxCents,time:'22:59:59'),
+      LedgerEntry(id:'huge-exp',type:'expense',category:'餐饮',note:'',date:d4,cents:AssetTotals.maxCents,time:'23:01:00'),
+    ];
+    final snapshot=LedgerSnapshot([],entries,{'income':['工资'],'expense':['餐饮']});
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:RecordsPane(snapshot,
+      initialPeriod:LedgerPeriod('月',base),onEdit:(_){},onDelete:(_){}))));
+    await tester.pumpAndSettle();
+
+    final rights=<double>[];
+    final listScroll=find.descendant(of:find.byKey(const ValueKey('records-list')),matching:find.byType(Scrollable));
+    for(final day in [d1,d2,d3,d4]){
+      final exp=find.byKey(ValueKey('records-day-expense-$day'));
+      await tester.scrollUntilVisible(exp,120,scrollable:listScroll);
+      await tester.pumpAndSettle();
+      rights.add(tester.getRect(exp).right);
+    }
+    for(final r in rights){
+      expect(r,closeTo(rights.first,0.5));
+    }
+    expect(find.byKey(const ValueKey('records-day-income-2026-12-19')),findsNothing);
+
+    await tester.drag(listScroll,const Offset(0,400));
+    await tester.pumpAndSettle();
+    final hourFinder=find.byKey(const ValueKey('entry-hour-inc-only'));
+    expect(hourFinder,findsOneWidget);
+    expect(tester.widget<Text>(hourFinder).data,'09:00');
+    final amountFinder=find.text('+¥50.00');
+    expect(tester.getRect(hourFinder).left,greaterThanOrEqualTo(tester.getRect(amountFinder).right));
+    expect(find.byKey(const ValueKey('entry-hour-exp-only')),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('bottom nav full-button highlight encloses icon and label and tracks finger swipe', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360,640));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final store=LedgerDatabase(seedTransactions:false);
+    await store.open();
+    await tester.pumpWidget(LedgerApp(store));
+    await tester.pumpAndSettle();
+
+    void expectIndicatorEncloses(String tabName,String label) {
+      final indicatorRect=tester.getRect(find.byKey(const ValueKey('bottom-nav-indicator')));
+      final tabFinder=find.byKey(ValueKey('bottom-nav-tab-$tabName'));
+      final iconRect=tester.getRect(find.descendant(of:tabFinder,matching:find.byType(Icon)));
+      final textRect=tester.getRect(find.descendant(of:tabFinder,matching:find.text(label)));
+      expect(indicatorRect.left,lessThanOrEqualTo(iconRect.left));
+      expect(indicatorRect.right,greaterThanOrEqualTo(iconRect.right));
+      expect(indicatorRect.top,lessThanOrEqualTo(iconRect.top));
+      expect(indicatorRect.bottom,greaterThanOrEqualTo(textRect.bottom));
+      expect(indicatorRect.left,lessThanOrEqualTo(textRect.left));
+      expect(indicatorRect.right,greaterThanOrEqualTo(textRect.right));
+    }
+
+    expectIndicatorEncloses('entry','记账');
+
+    // Select category to verify child state survives swipe away and back.
+    await tester.tap(find.byKey(const ValueKey('choose-category-餐饮')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('amount-keypad')),findsOneWidget);
+
+    final startLeft=tester.getRect(find.byKey(const ValueKey('bottom-nav-indicator'))).left;
+    final gesture=await tester.startGesture(const Offset(300,120));
+    for(var i=0;i<4;i++){
+      await gesture.moveBy(const Offset(-25,0));
+      await tester.pump();
+    }
+    final midLeft=tester.getRect(find.byKey(const ValueKey('bottom-nav-indicator'))).left;
+    expect(midLeft,greaterThan(startLeft+5));
+
+    // Release below 30% threshold -> snaps back to page 0.
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.widget<BookeeBottomNav>(find.byType(BookeeBottomNav)).selectedIndex,0);
+    expect(tester.getRect(find.byKey(const ValueKey('bottom-nav-indicator'))).left,closeTo(startLeft,0.5));
+
+    // Drag beyond 30% threshold -> commits to page 1.
+    final commitGesture=await tester.startGesture(const Offset(300,120));
+    for(var i=0;i<6;i++){
+      await commitGesture.moveBy(const Offset(-25,0));
+      await tester.pump();
+    }
+    await commitGesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.widget<BookeeBottomNav>(find.byType(BookeeBottomNav)).selectedIndex,1);
+    expectIndicatorEncloses('records','明细');
+
+    // Swipe back to page 0 -> Editor keypad preserved.
+    await tester.dragFrom(const Offset(60,300),const Offset(180,0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<BookeeBottomNav>(find.byType(BookeeBottomNav)).selectedIndex,0);
+    expect(find.byKey(const ValueKey('amount-keypad')),findsOneWidget);
+
+    // Tap other tabs and verify enclosure.
+    for(final (tabName,label,idx) in [('overview','概览',2),('other','其他',3),('settings','设置',4)]){
+      await tester.tap(find.byKey(ValueKey('bottom-nav-tab-$tabName')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<BookeeBottomNav>(find.byType(BookeeBottomNav)).selectedIndex,idx);
+      expectIndicatorEncloses(tabName,label);
+    }
   });
 }
 

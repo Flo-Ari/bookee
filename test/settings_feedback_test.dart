@@ -15,14 +15,17 @@ final _editor = find.byType(TextField);
 final _send = find.widgetWithText(TextButton, '发送');
 
 Future<void> _openFeedback(WidgetTester tester) async {
-  if (find.byType(NavigationBar).evaluate().isNotEmpty &&
+  if (find.byType(BookeeBottomNav).evaluate().isNotEmpty &&
       find.text('设置').evaluate().isNotEmpty) {
-    await tester.tap(find.text('设置'));
+    await tester.tap(find.descendant(
+        of: find.byType(BookeeBottomNav), matching: find.text('设置')));
     await tester.pumpAndSettle();
   }
   final row = find.widgetWithText(ListTile, '反馈');
   await tester.scrollUntilVisible(row, 140,
-      scrollable: find.byType(Scrollable).first);
+      scrollable: find.descendant(
+          of: find.byKey(const ValueKey('settings-list')),
+          matching: find.byType(Scrollable)));
   await tester.tap(row);
   await tester.pumpAndSettle();
 }

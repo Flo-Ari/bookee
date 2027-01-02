@@ -3,8 +3,9 @@ part of 'ledger_app.dart';
 class EntryTile extends StatelessWidget {
   final LedgerEntry entry;
   final String? icon;
+  final bool reserveHourSlot;
   final VoidCallback onEdit,onDelete;
-  const EntryTile(this.entry,{super.key,this.icon,required this.onEdit,required this.onDelete});
+  const EntryTile(this.entry,{super.key,this.icon,this.reserveHourSlot=false,required this.onEdit,required this.onDelete});
   @override Widget build(BuildContext context){
     final scheme=Theme.of(context).colorScheme;
     return InkWell(onTap:onEdit,onLongPress:()async{
@@ -16,16 +17,38 @@ class EntryTile extends StatelessWidget {
       if(picked=='delete')onDelete();
     },child:Padding(padding:const EdgeInsets.symmetric(horizontal:18,vertical:13),child:Row(children:[
       CircleAvatar(radius:21,backgroundColor:scheme.surfaceContainerLow,child:Icon(iconFor(entry.category,icon),color:scheme.primary,size:22)),
-      const SizedBox(width:15),
+      const SizedBox(width:12),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(entry.category,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w500)),
         if(entry.tags.isNotEmpty)Text(entry.tags.map((t)=>'#$t').join('  '),maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:scheme.primary,fontSize:12)),
         if(entry.note.isNotEmpty)Text(entry.note,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12)),
       ])),
-      const SizedBox(width:12),
-      Flexible(child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:Text(
-        '${entry.type=='expense'?'-':'+'}${currencyMark(context)}${money(entry.cents)}',
-        style:TextStyle(fontSize:17,color:entry.type=='income'?scheme.primary:scheme.onSurface)))),
+      const SizedBox(width:10),
+      ConstrainedBox(
+        constraints:const BoxConstraints(maxWidth:112),
+        child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:Text(
+          '${entry.type=='expense'?'-':'+'}${currencyMark(context)}${money(entry.cents)}',
+          style:TextStyle(fontSize:17,color:entry.type=='income'?scheme.primary:scheme.onSurface))),
+      ),
+      if(entry.hourLabel!=null||reserveHourSlot)...[
+        const SizedBox(width:8),
+        SizedBox(
+          width:40,
+          child:entry.hourLabel==null
+            ? const SizedBox.shrink()
+            : Text(
+                entry.hourLabel!,
+                key:ValueKey('entry-hour-${entry.id}'),
+                textAlign:TextAlign.right,
+                maxLines:1,
+                style:TextStyle(
+                  fontSize:12,
+                  color:scheme.onSurfaceVariant,
+                  fontFeatures:const [FontFeature.tabularFigures()],
+                ),
+              ),
+        ),
+      ],
     ])));
   }
 }
@@ -101,6 +124,7 @@ class _RecordsPaneState extends State<RecordsPane>{
       if(type.isNotEmpty)...(s.categories[type]??[]),if(category.isNotEmpty)category};
     final tagChoices=<String>{for(final e in s.entries)...e.tags}.toList()..sort();
     final entries=filterEntries(s.entries,query:search.text,type:type,category:category,period:period).where((e)=>tag.isEmpty||e.tags.contains(tag)).toList();
+    final reserveHourSlot=entries.any((e)=>e.hourLabel!=null);
     final groups=<String,List<LedgerEntry>>{};
     for(final e in entries){groups.putIfAbsent(e.date,()=>[]).add(e);}
     final filtered=type.isNotEmpty||category.isNotEmpty||search.text.isNotEmpty||tag.isNotEmpty;
@@ -129,11 +153,40 @@ class _RecordsPaneState extends State<RecordsPane>{
         if(entries.isEmpty)const Empty(icon:Icons.receipt_long_outlined,text:'没有符合条件的账单'),
         for(final group in groups.entries)...[
           Divider(height:1,color:scheme.outlineVariant.withValues(alpha:.55)),
-          Padding(padding:const EdgeInsets.fromLTRB(18,12,18,5),child:Row(children:[
-            Expanded(child:Text(_dayLabel(group.key),style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
-            Flexible(child:Text(_dayTotals(cashFlow(group.value)),textAlign:TextAlign.end,style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
-          ])),
-          for(final e in group.value)EntryTile(e,icon:s.icon(e.type,e.category),onEdit:()=>widget.onEdit(e),onDelete:()=>widget.onDelete(e)),
+          Builder(builder:(context){
+            final flow=cashFlow(group.value);
+            return Padding(
+              key:ValueKey('records-day-header-${group.key}'),
+              padding:const EdgeInsets.fromLTRB(18,12,18,5),
+              child:Row(children:[
+                Expanded(child:Text(_dayLabel(group.key),maxLines:1,overflow:TextOverflow.ellipsis,
+                  style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12))),
+                if(flow.income>0)...[
+                  const SizedBox(width:8),
+                  ConstrainedBox(
+                    constraints:const BoxConstraints(maxWidth:108),
+                    child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:Text(
+                      '收入 ${currencyMark(context)}${displayTotal(context,flow.income)}',
+                      key:ValueKey('records-day-income-${group.key}'),
+                      maxLines:1,
+                      style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12),
+                    )),
+                  ),
+                ],
+                const SizedBox(width:10),
+                ConstrainedBox(
+                  constraints:const BoxConstraints(maxWidth:124),
+                  child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:Text(
+                    '支出 ${currencyMark(context)}${displayTotal(context,flow.expense)}',
+                    key:ValueKey('records-day-expense-${group.key}'),
+                    maxLines:1,
+                    style:TextStyle(color:scheme.onSurfaceVariant,fontSize:12),
+                  )),
+                ),
+              ]),
+            );
+          }),
+          for(final e in group.value)EntryTile(e,icon:s.icon(e.type,e.category),reserveHourSlot:reserveHourSlot,onEdit:()=>widget.onEdit(e),onDelete:()=>widget.onDelete(e)),
         ],
         if(s.history.isNotEmpty)Padding(padding:const EdgeInsets.all(16),child:Text('历史年度汇总无逐笔日期，不列入明细。',style:TextStyle(color:scheme.onSurfaceVariant,fontSize:11))),
       ])),
@@ -144,7 +197,6 @@ class _RecordsPaneState extends State<RecordsPane>{
     final prefix=period==null||period!.kind=='年'?'${d.year}年':'';
     return '$prefix${d.month}月${d.day}日 星期${['一','二','三','四','五','六','日'][d.weekday-1]}';
   }
-  String _dayTotals(CashFlow f)=>[if(f.income>0)'收入 ${currencyMark(context)}${displayTotal(context,f.income)}',if(f.expense>0)'支出 ${currencyMark(context)}${displayTotal(context,f.expense)}'].join('  ');
 }
 
 class RecordMonthDialog extends StatefulWidget{
@@ -173,10 +225,9 @@ class OtherPane extends StatefulWidget{
   final AssetTotals assetTotals;
   final void Function(AssetProject?)? onAssets;
   final VoidCallback? onProviders,onRefresh;
-  final ({DateTime time,Map<MarketSymbol,String> state})? marketRefresh;
   final bool refreshingMarket;
   const OtherPane(this.data,{super.key,required this.onSave,required this.onDelete,required this.onSaveAnnual,required this.onDeleteAnnual,required this.assetTotals,required this.onAssets,
-    this.onProviders,this.onRefresh,this.marketRefresh,this.refreshingMarket=false});
+    this.onProviders,this.onRefresh,this.refreshingMarket=false});
   @override State<OtherPane> createState()=>_OtherPaneState();
 }
 class _OtherPaneState extends State<OtherPane>{
@@ -239,8 +290,7 @@ class _OtherPaneState extends State<OtherPane>{
         ]))),
       const SizedBox(height:12),
       AssetSummaryCard(widget.assetTotals,onEdit:widget.onAssets,holdings:widget.data.holdings??[],onProviders:widget.onProviders,
-        onRefresh:widget.onRefresh,refreshState:widget.marketRefresh?.state??const {},lastRefresh:widget.marketRefresh?.time,
-        refreshing:widget.refreshingMarket),
+        onRefresh:widget.onRefresh,refreshing:widget.refreshingMarket),
     ]);
   }
 }
@@ -309,26 +359,52 @@ class BudgetCard extends StatelessWidget {
 
 class TrendBars extends StatelessWidget {
   final List<MapEntry<String,int>> values;
-  const TrendBars(this.values,{super.key});
+  final String emptyMessage;
+  final String? footnote;
+  const TrendBars(this.values,{super.key,this.emptyMessage='暂无带日期的记录',this.footnote});
   @override Widget build(BuildContext context){
     final maxValue=values.fold<int>(0,(a,b)=>max(a,b.value));
+    final hourly=values.length==24;
     return GlassPanel(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text('明细趋势',style:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w700)),
-      if(maxValue==0)const Padding(padding:EdgeInsets.symmetric(vertical:18),child:Text('暂无带日期的记录',style:TextStyle())),
+      if(maxValue==0)Padding(padding:const EdgeInsets.symmetric(vertical:18),child:Text(emptyMessage,style:const TextStyle())),
       if(maxValue>0)...[
         const SizedBox(height:10),
         Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
-          for(var i=0;i<values.length;i++)Expanded(child:Tooltip(message:'${values[i].key} · ${currencyMark(context)}${displayTotal(context,values[i].value)}',child:Column(children:[
-            SizedBox(height:86,child:Align(alignment:Alignment.bottomCenter,child:Container(
-              margin:const EdgeInsets.symmetric(horizontal:2),height:values[i].value==0?2:8+78*values[i].value/maxValue,
-              decoration:BoxDecoration(color:values[i].value==0?Theme.of(context).colorScheme.surfaceContainerHighest:Theme.of(context).colorScheme.primary,borderRadius:BorderRadius.circular(4))))),
-            const SizedBox(height:4),
-            if(values.length<=12||i==0||i==values.length-1||i%5==0)
-              FittedBox(fit:BoxFit.scaleDown,child:Text(values[i].key,style:const TextStyle(fontSize:10)))
-            else const SizedBox(height:12),
-          ]))),
+          for(var i=0;i<values.length;i++)Expanded(child:Tooltip(message:'${values[i].key} · ${currencyMark(context)}${displayTotal(context,values[i].value)}',child:SizedBox(
+            height:86,child:Align(alignment:Alignment.bottomCenter,child:Container(
+              key:ValueKey('trend-bar-${values[i].key}'),
+              margin:EdgeInsets.symmetric(horizontal:values.length>16?1:2),
+              height:values[i].value==0?2:8+78*values[i].value/maxValue,
+              decoration:BoxDecoration(color:values[i].value==0?Theme.of(context).colorScheme.surfaceContainerHighest:Theme.of(context).colorScheme.primary,borderRadius:BorderRadius.circular(4))))))),
+        ]),
+        const SizedBox(height:4),
+        if(hourly)LayoutBuilder(builder:(context,constraints){
+          const ticks=[0,6,12,18,23];
+          const labelWidth=34.0;
+          final maxLeft=max(0.0,constraints.maxWidth-labelWidth);
+          return SizedBox(
+            height:18,
+            width:constraints.maxWidth,
+            child:Stack(children:[
+              for(final i in ticks)Positioned(
+                left:(((i+0.5)/24)*constraints.maxWidth-labelWidth/2).clamp(0.0,maxLeft).toDouble(),
+                top:0,
+                width:labelWidth,
+                child:FittedBox(
+                  fit:BoxFit.scaleDown,
+                  child:Text(values[i].key,key:ValueKey('trend-tick-${values[i].key}'),textAlign:TextAlign.center,maxLines:1,style:const TextStyle(fontSize:10)),
+                ),
+              ),
+            ]),
+          );
+        })else Row(children:[
+          for(var i=0;i<values.length;i++)Expanded(child:(values.length<=12||i==0||i==values.length-1||i%5==0)
+            ? FittedBox(fit:BoxFit.scaleDown,child:Text(values[i].key,key:ValueKey('trend-tick-${values[i].key}'),style:const TextStyle(fontSize:10)))
+            : const SizedBox(height:12)),
         ]),
       ],
+      if(footnote!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(footnote!,style:Theme.of(context).textTheme.bodySmall)),
     ])));
   }
 }

@@ -3,6 +3,7 @@ import 'package:bookee/domain/models.dart';
 import 'package:bookee/domain/asset_totals.dart';
 import 'package:bookee/domain/category_rules.dart';
 import 'package:bookee/domain/ledger_store.dart';
+import 'package:bookee/domain/market_holdings.dart';
 
 class LedgerDatabase implements LedgerStore {
   final bool seedTransactions;
@@ -28,18 +29,24 @@ class LedgerDatabase implements LedgerStore {
       final day=dateKey(now);
       final yesterday=dateKey(DateTime(now.year,now.month,now.day-1));
       for(final e in [
-        LedgerEntry(id:'demo-1',type:'expense',category:'餐饮',cents:2600,date:day,note:'午餐（示例）'),
-        LedgerEntry(id:'demo-2',type:'expense',category:'交通',cents:450,date:day,note:'地铁（示例）'),
-        LedgerEntry(id:'demo-3',type:'expense',category:'购物',cents:7800,date:yesterday,note:'日用品（示例）'),
-        LedgerEntry(id:'demo-4',type:'income',category:'工资',cents:350000,date:dateKey(DateTime(now.year,now.month,1)),note:'模拟收入'),
+        LedgerEntry(id:'demo-1',type:'expense',category:'餐饮',cents:2600,date:day,note:'午餐（示例）',time:'12:00:00'),
+        LedgerEntry(id:'demo-2',type:'expense',category:'交通',cents:450,date:day,note:'地铁（示例）',time:'08:00:00'),
+        LedgerEntry(id:'demo-3',type:'expense',category:'购物',cents:7800,date:yesterday,note:'日用品（示例）',time:'19:00:00'),
+        LedgerEntry(id:'demo-4',type:'income',category:'工资',cents:350000,date:dateKey(DateTime(now.year,now.month,1)),note:'模拟收入',time:'10:00:00'),
       ])_entries[e.id]=e;
       _budgets.addAll([LedgerBudget(monthKey(now),'',200000),LedgerBudget(monthKey(now),'餐饮',60000)]);
     }
   }
   Future<LedgerSnapshot> snapshot() async {
-    final list=_entries.values.toList()..sort((a,b)=>b.date.compareTo(a.date));
+    final list=_entries.values.toList()..sort((a,b){
+      final byDate=b.date.compareTo(a.date);
+      if(byDate!=0)return byDate;
+      final byTime=(b.time??'').compareTo(a.time??'');
+      return byTime!=0?byTime:b.id.compareTo(a.id);
+    });
     final raw=_preferences[AssetTotals.preferenceKey];
-    final s=LedgerSnapshot(List.of(_history),list,_cats.map((k,v)=>MapEntry(k,List.of(v))),budgets:List.of(_budgets),annualBudgets:List.of(_annualBudgets),categoryIcons:_icons.map((k,v)=>MapEntry(k,Map.of(v))),assetTotals:raw==null?null:AssetTotals.decode(raw));
+    final mdpSettings=MdpSettings.decode(_preferences[MdpSettings.preferenceKey]);
+    final s=LedgerSnapshot(List.of(_history),list,_cats.map((k,v)=>MapEntry(k,List.of(v))),budgets:List.of(_budgets),annualBudgets:List.of(_annualBudgets),categoryIcons:_icons.map((k,v)=>MapEntry(k,Map.of(v))),assetTotals:raw==null?null:AssetTotals.decode(raw),mdpSettings:mdpSettings);
     final library=_preferences['book_library_v1'];return library==null?s:decodeLibrary(s,library);
   }
   Future<void> save(LedgerEntry e) async {
@@ -67,6 +74,7 @@ class LedgerDatabase implements LedgerStore {
   Future<void> replace(LedgerSnapshot s) async {
     if(s.books!=null||s.rules!=null||s.bookName!=null||s.holdings!=null||s.baseCurrency!='CNY'){final encoded=encodeLibrary(s);decodeLibrary(s,encoded);_preferences['book_library_v1']=encoded;}
     if(s.assetTotals!=null)_preferences[AssetTotals.preferenceKey]=s.assetTotals!.encode();
+    if(s.mdpSettings case final settings?)_preferences[MdpSettings.preferenceKey]=settings.encode();
     _history=List.of(s.history);_entries..clear()..addEntries(s.entries.map((e)=>MapEntry(e.id,e)));
     _icons=s.categoryIcons.map((k,v)=>MapEntry(k,Map.of(v)));
     _cats=s.categories.map((k,v)=>MapEntry(k,List.of(v)));

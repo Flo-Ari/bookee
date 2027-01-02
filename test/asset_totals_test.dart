@@ -37,7 +37,10 @@ void main(){
     await store.replace(restored);
     expect((await service.loadAssetTotals()).netCents,37655);
     // An old backup has no asset fields: replacing the ledger cannot erase them.
-    final old=Excel.decodeBytes(LedgerWorkbook.encode(after));
+    final untimed=copySnapshot(after,entries:[
+      for(final entry in after.entries)LedgerEntry.fromMap(entry.toMap()..remove('time')),
+    ]);
+    final old=Excel.decodeBytes(LedgerWorkbook.encode(untimed));
     old.delete('Assets');
     old['Meta'].cell(CellIndex.indexByString('B2')).value=IntCellValue(3);
     final legacy=LedgerWorkbook.decode(Uint8List.fromList(old.encode()!));

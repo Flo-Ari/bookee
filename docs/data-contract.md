@@ -108,3 +108,9 @@
 
 - 持仓增加 `nvda`、`tsla`、`spcx`，分别对应 NVDA、TSLA、SpaceX 的 Nasdaq 普通股 SPCX。沿用原持仓字段、正小数数量、USD 单价、汇率与整数分估值。没有行情时可保存数量或另录手动参考价。EODHD 密钥仍属于设备设置。
 - 任意账本含以上持仓时导出 XLSX v10，字段沿用 v9。只包含原项目时沿用旧版导出规则。新版可恢复 v1–v10，v0.1.24 及更早版本无法导入 v10。SQLite 表、版本与既有持仓代码保持原样。
+
+## V1.7 补充 · 个人 MDP 配置与账单时间
+
+- SQLite v6 在 `entries` 增加可为空的 `time TEXT`，格式为本地时间 `HH:mm:ss`。升级后旧账单的时间保留为 NULL，不补造时间。独立账本的 `book_library_v1` 明细也保留可选时间。日趋势按已记录的小时汇总，缺少时间的账单仍计入当日收支总额。
+- `preferences` 中的 `mdp_settings_v1` 为跨账本的个人偏好，仅保存非敏感的 `cryptoProvider`（`coinMetrics` 或 `coinbase`）。首次读取且本地尚无配置时，自动从设备安全存储迁移旧的 `market_crypto_provider`。EODHD 密钥始终仅在设备安全存储的 `personal_eodhd_key` 中保存，不写入 SQLite、XLSX 或日志。
+- 任一账本含账单时间或存在个人 MDP 配置时，导出 XLSX v11。默认账本的 `Transactions` 新增 `time` 列，未知时间留空，独立账本在 `Library` 的 `entries` 记录中保存时间。个人 MDP 配置存为 `Library` 中的 `('default', 'mdp', ...)` 记录。仍可读取 v1–v10，恢复时保留本机已有的 `mdp_settings_v1`。金额继续沿用既有基础货币及其存储单位。

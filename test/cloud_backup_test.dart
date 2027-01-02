@@ -74,7 +74,8 @@ void main(){
       expect(calls.length,4);
     }finally{messenger.setMockMethodCallHandler(DriveBackup.channel,null);}
   });
-  testWidgets('settings show both enabled cloud providers and persist independent switches',(tester)async{
+  // The provider switches exercise Android settings and its cloud app channel.
+  testWidgets('Android settings show both enabled cloud providers and persist independent switches',(tester)async{
     FlutterSecureStorage.setMockInitialValues({});
     debugDefaultTargetPlatformOverride=TargetPlatform.android;
     final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -84,7 +85,7 @@ void main(){
       final db=LedgerDatabase(seedTransactions:false);await db.open();
       await db.setPreference('cloud','Google Drive');
       await tester.pumpWidget(LedgerApp(db));await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of:find.byType(NavigationBar),matching:find.text('设置')));await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of:find.byType(BookeeBottomNav),matching:find.text('设置')));await tester.pumpAndSettle();
       final one=find.byKey(const ValueKey('cloud-provider-oneDrive'));
       await tester.scrollUntilVisible(one,200,scrollable:find.descendant(of:find.byKey(const ValueKey('settings-list')),matching:find.byType(Scrollable)));
       final google=find.byKey(const ValueKey('cloud-provider-googleDrive'));
@@ -107,7 +108,7 @@ void main(){
       debugDefaultTargetPlatformOverride=null;
       messenger.setMockMethodCallHandler(DriveBackup.channel,null);
     }
-  });
+  }, skip: kIsWeb);
   testWidgets('ordinary cloud backup creates once, updates the same slot and restores', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420,1200));
     addTearDown(()=>tester.binding.setSurfaceSize(null));

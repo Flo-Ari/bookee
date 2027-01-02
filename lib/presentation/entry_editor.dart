@@ -184,7 +184,9 @@ class _EditorState extends State<Editor>{
     widget.onSaveGesture?.call();
     FocusScope.of(context).unfocus();
     final id=widget.initial?.id??List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
-    final entry=LedgerEntry(id:id,type:type,category:category!,note:note.text.trim(),date:dateKey(date),cents:cents,tags:tags);
+    final now=DateTime.now();
+    final entryTime=widget.initial!=null?widget.initial!.time:(dateKey(date)==dateKey(now)?timeKey(now):null);
+    final entry=LedgerEntry(id:id,type:type,category:category!,note:note.text.trim(),date:dateKey(date),cents:cents,tags:tags,time:entryTime);
     final submit=widget.onSubmit;
     if(submit==null){Navigator.pop(context,entry);return;}
     setState(()=>changing=true);
